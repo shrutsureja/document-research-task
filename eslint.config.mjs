@@ -1,5 +1,6 @@
 import js from "@eslint/js";
 import tseslint from "typescript-eslint";
+import globals from "globals";
 
 export default tseslint.config(
   {
@@ -10,7 +11,7 @@ export default tseslint.config(
   {
     rules: {
       "@typescript-eslint/no-explicit-any": "error",
-      "@typescript-eslint/no-unused-vars": ["error", { argsIgnorePattern: "^_" }],
+      "@typescript-eslint/no-unused-vars": ["error", { argsIgnorePattern: "^_", destructuredArrayIgnorePattern: "^_", ignoreRestSiblings: true }],
       eqeqeq: ["error", "always"],
       "no-var": "error",
       "prefer-const": "error",
@@ -19,7 +20,14 @@ export default tseslint.config(
     },
   },
   {
-    files: ["**/scripts/**", "**/*.config.*", ".githooks/**"],
+    languageOptions: { globals: { ...globals.node } },
+  },
+  {
+    files: ["apps/web/**"],
+    languageOptions: { globals: { ...globals.browser } },
+  },
+  {
+    files: ["**/scripts/**", "**/*.config.*"],
     rules: { "no-console": "off" },
   },
 );

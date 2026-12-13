@@ -1,0 +1,38 @@
+# One app container plus Postgres with pgvector. See docs/deployment.md.
+# Local only: the defaults below are development placeholders, not secrets.
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: app
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d app"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgres://app:app@db:5432/app
+      PORT: "8080"
+      SESSION_SECRET: ${SESSION_SECRET:-local-development-only-session-secret-change-me}
+      # Plain http on localhost. Hosted deploys keep the production default (secure cookies).
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+    ports:
+      - "127.0.0.1:8080:8080"
+
+volumes:
+  pgdata:

@@ -73,6 +73,27 @@ export function imageMediaType(image: Buffer): "image/png" | "image/jpeg" {
  * A user-readable message for an API error status, shared by the adapters. It names the
  * env var to check but never includes the key or the vendor's raw error text.
  */
+/**
+ * Safe fields for a log line about a provider failure: the error class and HTTP status of
+ * the underlying cause, never its message (which could echo request text).
+ */
+export function providerErrorLog(err: unknown): { provider?: string; cause?: string; status?: number } {
+  if (!(err instanceof ProviderError)) return {};
+  const cause: unknown = err.cause;
+  const status =
+    typeof cause === "object" && cause !== null && "status" in cause && typeof cause.status === "number"
+      ? cause.status
+      : undefined;
+  return { provider: err.provider, cause: cause instanceof Error ? cause.constructor.name : undefined, status };
+}
+
+/** A request that got no HTTP response: the connection failed or timed out. */
+export function connectionMessage(vendor: string, timedOut: boolean): string {
+  return timedOut
+    ? `${vendor} didn't respond in time. This is usually temporary: try again.`
+    : `Couldn't reach ${vendor} (network error). Check the server's internet connection, then try again.`;
+}
+
 export function upstreamMessage(
   vendor: string,
   keyVar: string,

@@ -9,7 +9,7 @@ import {
 } from "../data/chats";
 import { countSearchableDocuments } from "../data/search";
 import type { Logger } from "../logger";
-import { ProviderError, type ChatProvider, type EmbeddingProvider } from "../providers/types";
+import { ProviderError, providerErrorLog, type ChatProvider, type EmbeddingProvider } from "../providers/types";
 import { checkAnswer } from "./citations";
 import { ANSWER_SYSTEM, answerMessages, answerUserMessage, type Turn } from "./prompt";
 import { retrieve } from "./retrieve";
@@ -148,7 +148,10 @@ export async function ask(
     await finish({ status: "complete", content: answer, sources: marked, segments: check.segments });
   } catch (err: unknown) {
     if (err instanceof ProviderError || err instanceof RewriteError) {
-      log.warn({ code: err instanceof ProviderError ? err.code : "rewrite" }, "question failed");
+      log.warn(
+        { code: err instanceof ProviderError ? err.code : "rewrite", ...providerErrorLog(err) },
+        "question failed",
+      );
       await finish({ status: "error", content: err.message });
       return;
     }

@@ -2,6 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import {
   imageMediaType,
   pageTextBlock,
+  connectionMessage,
   upstreamMessage,
   ProviderError,
   TRANSCRIBE_MAX_TOKENS,
@@ -93,6 +94,14 @@ function checkStop(stopReason: string | null): void {
 
 function toProviderError(err: unknown): ProviderError {
   if (err instanceof ProviderError) return err;
+  if (err instanceof Anthropic.APIConnectionError) {
+    return new ProviderError(
+      "upstream",
+      NAME,
+      connectionMessage("Anthropic", err instanceof Anthropic.APIConnectionTimeoutError),
+      { cause: err },
+    );
+  }
   if (err instanceof Anthropic.APIError) {
     return new ProviderError("upstream", NAME, upstreamMessage("Anthropic", "ANTHROPIC_API_KEY", err.status), { cause: err });
   }

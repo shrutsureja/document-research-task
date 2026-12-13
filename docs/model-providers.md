@@ -74,3 +74,7 @@ Through the running app container (`docker compose up`), with Anthropic for chat
 The unrelated question scores far below the related ones, which is what gate 1's cutoff will rely on. The cutoff itself comes from `pnpm eval --sweep`, not from these four numbers.
 
 - **Before credit was added**, every embedding call returned `429` with type `insufficient_quota` and code `credit_balance_exhausted`. Uploads failed at the embedding stage with "the account has no remaining credit or quota", as designed.
+
+## Connection failures
+
+A request that gets no HTTP response (the SDK's `APIConnectionError`, or its timeout subclass) is not reported as a bare "API error". It says "Couldn't reach OpenAI (network error)…" or "OpenAI didn't respond in time…" (the same for Anthropic). Log lines for a failed upload or question carry `provider`, `cause` (the error class) and `status`, never the vendor's message text.

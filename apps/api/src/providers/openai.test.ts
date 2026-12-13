@@ -1,7 +1,7 @@
 import OpenAI from "openai";
 import { describe, expect, it, vi } from "vitest";
 import { OpenAIChatProvider, OpenAIEmbeddingProvider, type OpenAIClient } from "./openai";
-import { ProviderError } from "./types";
+import { ProviderError, providerErrorLog } from "./types";
 
 type CreateParams = Record<string, unknown>;
 
@@ -83,6 +83,16 @@ describe("OpenAIChatProvider", () => {
     const err: unknown = await new OpenAIEmbeddingProvider(client, "m", 3).embed(["a"]).catch((e: unknown) => e);
     expect(err).toMatchObject({ code: "upstream", message: expect.stringMatching(/no remaining credit or quota/) as unknown });
     expect((err as Error).message).not.toContain("raw vendor text");
+  });
+
+  it.each([
+    [new OpenAI.APIConnectionError({ message: "socket hang up" }), /Couldn't reach OpenAI \(network error\)/],
+    [new OpenAI.APIConnectionTimeoutError(), /OpenAI didn't respond in time/],
+  ])("a request with no response says it couldn't connect, not a bare 'API error'", async (cause, message) => {
+    const client = { embeddings: { create: vi.fn().mockRejectedValue(cause) } } as unknown as OpenAIClient;
+    const err: unknown = await new OpenAIEmbeddingProvider(client, "m", 3).embed(["a"]).catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: "upstream", message: expect.stringMatching(message) as unknown });
+    expect(providerErrorLog(err)).toEqual({ provider: "openai", cause: cause.constructor.name, status: undefined });
   });
 
   it.each([

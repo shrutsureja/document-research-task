@@ -2,6 +2,7 @@ import OpenAI from "openai";
 import {
   imageMediaType,
   pageTextBlock,
+  connectionMessage,
   upstreamMessage,
   ProviderError,
   TRANSCRIBE_MAX_TOKENS,
@@ -140,6 +141,11 @@ export class OpenAIEmbeddingProvider implements EmbeddingProvider {
 
 function toProviderError(err: unknown): ProviderError {
   if (err instanceof ProviderError) return err;
+  if (err instanceof OpenAI.APIConnectionError) {
+    return new ProviderError("upstream", NAME, connectionMessage("OpenAI", err instanceof OpenAI.APIConnectionTimeoutError), {
+      cause: err,
+    });
+  }
   if (err instanceof OpenAI.APIError) {
     return new ProviderError("upstream", NAME, upstreamMessage("OpenAI", "OPENAI_API_KEY", err.status, err.type), { cause: err });
   }

@@ -10,7 +10,7 @@ import {
   VersionGoneError,
 } from "../data/versions";
 import { isConfigured } from "../providers";
-import { ProviderError, type ChatProvider, type EmbeddingProvider } from "../providers/types";
+import { ProviderError, providerErrorLog, type ChatProvider, type EmbeddingProvider } from "../providers/types";
 import { chunkDocument, type PageBlocks } from "./chunker";
 import { processPdfPage, type RenderPage } from "./layer2";
 import { parseMarkdownBlocks } from "./markdown-blocks";
@@ -162,7 +162,7 @@ export async function processVersion(userId: string, versionId: string, deps: In
     }
     const failure = toFailure(err);
     if (failure.code === "internal") log.error({ err }, "ingestion failed");
-    else log.warn({ code: failure.code }, "ingestion failed");
+    else log.warn({ code: failure.code, ...providerErrorLog(err) }, "ingestion failed");
     await failVersion(userId, versionId, failure.code, failure.message);
   }
 }

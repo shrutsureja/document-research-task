@@ -41,6 +41,10 @@ For development with hot reload: `pnpm dev` starts the API on :8080 (reading `.e
 1. **build:** `pnpm install --frozen-lockfile`, `next build` (static export to `apps/web/out`), the API bundled with esbuild to `apps/api/dist` (the shared package is bundled in, npm dependencies stay external, and the SQL migrations are copied next to the bundle), then `pnpm deploy --prod` for the API's production `node_modules`.
 2. **runtime:** only those production modules, the API bundle and the web export (`STATIC_DIR=/app/public`), running as the unprivileged `node` user.
 
+Page rendering for layer 2 uses `@napi-rs/canvas`, which installs a prebuilt native binary for the build platform as an npm optional dependency (glibc on `node:22-slim`), so no system packages or fonts are needed: pdfjs's own standard fonts are used.
+
+On startup the app also creates the HNSW index for `EMBEDDING_DIMS` if it's missing, and requeues uploads that a restart interrupted.
+
 Without a `.env`, compose still starts: it uses a local-only `SESSION_SECRET` default and `COOKIE_SECURE=false`, and the app warns that provider keys are missing. Sign-up and login work; AI features return an error until keys are set.
 
 ## Hosted (Render)

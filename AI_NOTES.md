@@ -40,3 +40,8 @@ Each entry: what it got wrong, how it was caught, and the fix.
 - **What:** the Claude API reference used while writing the Anthropic adapter recommends enabling server-side refusal fallbacks (retry on another model) by default for `claude-opus-5-5`.
 - **Caught by:** checking it against `docs/model-providers.md` ("no silent fallback") and guarantee 1 in `.claude/rules/always.md`.
 - **Fix:** not enabled; a refusal is a `ProviderError("refused")`. The reason is written in `docs/model-providers.md`.
+
+### 2026-12-13: a test fixture generator that didn't produce what it claimed
+- **What:** the generated 100-page PDF was meant to have a table with wrapped cells on every 10th page, so those pages would go to layer 2. The description column was so wide that no cell wrapped, and layer 1 scored those tables 1.0.
+- **Caught by:** the integration test asserting exactly 10 vision calls got 0; printing layer 1's output for page 10 showed single-line cells.
+- **Fix:** a narrower column in `test/large-pdf.ts` (the page then scores 0.75, "wrapped cells"), in the ingestion commit.

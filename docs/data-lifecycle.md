@@ -4,6 +4,7 @@
 
 - **One data-access layer.** `apps/api/src/data/` is the only code that queries the database. Every function there takes `userId` as its first argument and filters on it. Routes and services never write SQL.
   - The exceptions are the lookups that *establish* a userId: `createUser` and `findUserByEmail` (sign-up, login) and `findSessionUser` (resolving a session cookie).
+  - And the ingestion worker's queue (`data/ingest-queue.ts`): `claimNextVersion` finds the oldest queued version across users and returns its userId, and `requeueInterruptedVersions` resets interrupted versions on startup. Everything the worker does after the claim goes through the userId-scoped functions in `data/versions.ts`.
 - **The schema enforces ownership too.** Child tables reference their parent by `(id, user_id)`, so a page, chunk, version or message can't point at a parent owned by another user even if the data layer had a bug.
 - **Every table carries `user_id`**, including pages and chunks, so even search queries filter by owner directly.
 - **Files are served only through an authenticated route** that checks ownership. There are no public file URLs.

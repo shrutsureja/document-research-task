@@ -1,0 +1,42 @@
+import { z } from "zod";
+
+export const versionStatusSchema = z.enum(["queued", "processing", "ready", "failed"]);
+export type VersionStatus = z.infer<typeof versionStatusSchema>;
+
+export const versionSummarySchema = z.object({
+  id: z.uuid(),
+  versionNo: z.number().int(),
+  status: versionStatusSchema,
+  /** While processing: reading pages, then embedding chunks. */
+  stage: z.enum(["reading", "embedding"]).nullable(),
+  fileName: z.string(),
+  byteSize: z.number().int(),
+  pageCount: z.number().int().nullable(),
+  pagesDone: z.number().int(),
+  /** Set when status is failed, e.g. not_configured when a provider key is missing. */
+  errorCode: z.string().nullable(),
+  error: z.string().nullable(),
+  createdAt: z.string(),
+});
+export type VersionSummary = z.infer<typeof versionSummarySchema>;
+
+export const documentSummarySchema = z.object({
+  id: z.uuid(),
+  title: z.string(),
+  /** Null until the first version is ready: only ready, current versions are searchable. */
+  currentVersionId: z.uuid().nullable(),
+  createdAt: z.string(),
+  latest: versionSummarySchema.nullable(),
+});
+export type DocumentSummary = z.infer<typeof documentSummarySchema>;
+
+export const documentListSchema = z.object({ documents: z.array(documentSummarySchema) });
+export type DocumentList = z.infer<typeof documentListSchema>;
+
+export const documentResponseSchema = z.object({ document: documentSummarySchema });
+export type DocumentResponse = z.infer<typeof documentResponseSchema>;
+
+/** Uploads: 25 MB, PDF, .txt or .md, checked by content on the server. */
+export const MAX_UPLOAD_MB = 25;
+
+export const uploadFileNameSchema = z.string().trim().min(1).max(255);

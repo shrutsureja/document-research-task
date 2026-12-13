@@ -62,3 +62,8 @@ export function createProviders(config: Config): Providers {
       : new UnconfiguredEmbedding(config.embedding.provider, model, dims),
   };
 }
+
+/** False for the stand-in used when a provider's key is missing. */
+export function isConfigured(provider: ChatProvider | EmbeddingProvider): boolean {
+  return !(provider instanceof UnconfiguredChat || provider instanceof UnconfiguredEmbedding);
+}

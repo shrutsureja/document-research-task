@@ -7,9 +7,15 @@ import type { Config } from "./config";
 import { apiNotFound, errorHandler } from "./http/errors";
 import type { Logger } from "./logger";
 import { authRouter } from "./routes/auth";
+import { documentsRouter } from "./routes/documents";
 
 /** Builds the Express app: the API under /api and, when configured, the static web build. */
-export function createApp(config: Config, log: Logger): Express {
+export interface AppHooks {
+  /** Called after an upload is queued, so the ingestion worker starts at once. */
+  onUploaded: () => void;
+}
+
+export function createApp(config: Config, log: Logger, hooks: AppHooks = { onUploaded: () => undefined }): Express {
   const app = express();
   app.disable("x-powered-by");
   app.set("trust proxy", 1);
@@ -37,6 +43,7 @@ export function createApp(config: Config, log: Logger): Express {
     res.json({ ok: true });
   });
   api.use("/auth", authRouter(config));
+  api.use("/docs", documentsRouter(hooks.onUploaded));
   api.use(apiNotFound);
   app.use("/api", api);
 

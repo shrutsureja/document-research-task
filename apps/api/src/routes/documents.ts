@@ -1,0 +1,99 @@
+import { createHash } from "node:crypto";
+import { Router, type RequestHandler } from "express";
+import multer, { MulterError } from "multer";
+import { z } from "zod";
+import { uploadFileNameSchema, type DocumentList, type DocumentResponse, type DocumentSummary } from "@app/shared";
+import { currentUser, requireUser } from "../auth/middleware";
+import { createUploadedDocument, getDocumentWithStatus, listDocumentsWithStatus, type DocumentWithStatus } from "../data/versions";
+import { HttpError, notFound } from "../http/errors";
+import { MAX_UPLOAD_BYTES, MIME_TYPES, sniffFileKind, UnsupportedFileError } from "../ingest/filetype";
+
+/**
+ * Documents: upload, list, status. Thin: validate, call data/, respond.
+ * Another user's document id is a plain 404.
+ */
+const idParam = z.object({ id: z.uuid() });
+
+function toSummary(d: DocumentWithStatus): DocumentSummary {
+  return {
+    id: d.id,
+    title: d.title,
+    currentVersionId: d.currentVersionId,
+    createdAt: d.createdAt.toISOString(),
+    latest: d.latest ? { ...d.latest, createdAt: d.latest.createdAt.toISOString() } : null,
+  };
+}
+
+/** multer keeps the file in memory (it is going into Postgres anyway), capped at 25 MB. */
+function singleFile(): RequestHandler {
+  const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_UPLOAD_BYTES, files: 1, fields: 5 } });
+  const handler = upload.single("file");
+  return (req, res, next) => {
+    handler(req, res, (err: unknown) => {
+      if (err instanceof MulterError) {
+        if (err.code === "LIMIT_FILE_SIZE") {
+          next(new HttpError(413, "file_too_large", "Files can be at most 25 MB."));
+          return;
+        }
+        next(new HttpError(400, "bad_upload", "Send one file in the \"file\" field."));
+        return;
+      }
+      next(err);
+    });
+  };
+}
+
+function titleFrom(fileName: string): string {
+  const base = fileName.replace(/\.[a-z0-9]+$/i, "").trim();
+  return base === "" ? fileName : base;
+}
+
+export function documentsRouter(onUploaded: () => void): Router {
+  const router = Router();
+  router.use(requireUser);
+
+  router.get("/", async (_req, res) => {
+    const user = currentUser(res);
+    const body: DocumentList = { documents: (await listDocumentsWithStatus(user.id)).map(toSummary) };
+    res.json(body);
+  });
+
+  router.post("/", singleFile(), async (req, res) => {
+    const user = currentUser(res);
+    const file = req.file;
+    if (!file) throw new HttpError(400, "bad_upload", "Send one file in the \"file\" field.");
+    // Browsers send the name as latin1 in multipart headers; decode it back to UTF-8.
+    const fileName = uploadFileNameSchema.parse(Buffer.from(file.originalname, "latin1").toString("utf8"));
+    let kind;
+    try {
+      kind = sniffFileKind(file.buffer, fileName);
+    } catch (err: unknown) {
+      if (err instanceof UnsupportedFileError) throw new HttpError(415, "unsupported_file", err.message);
+      throw err;
+    }
+    const { documentId } = await createUploadedDocument(user.id, {
+      title: titleFrom(fileName),
+      fileName,
+      mimeType: MIME_TYPES[kind],
+      bytes: file.buffer,
+      sha256: createHash("sha256").update(file.buffer).digest(),
+    });
+    onUploaded();
+    const doc = await getDocumentWithStatus(user.id, documentId);
+    if (!doc) throw new Error("uploaded document not found");
+    const body: DocumentResponse = { document: toSummary(doc) };
+    res.status(201).json(body);
+  });
+
+  router.get("/:id", async (req, res) => {
+    const user = currentUser(res);
+    const parsed = idParam.safeParse(req.params);
+    if (!parsed.success) throw notFound();
+    const doc = await getDocumentWithStatus(user.id, parsed.data.id);
+    if (!doc) throw notFound();
+    const body: DocumentResponse = { document: toSummary(doc) };
+    res.json(body);
+  });
+
+  return router;
+}

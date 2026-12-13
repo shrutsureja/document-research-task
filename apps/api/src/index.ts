@@ -3,7 +3,11 @@ import { createApp } from "./app";
 import { ConfigError, loadConfig, missingProviderKeys, type Config } from "./config";
 import { migrate } from "./db/migrate";
 import { closePool, initPool } from "./db/pool";
+import { ensureVectorIndex } from "./db/vector-index";
+import { renderPagePng } from "./ingest/render-page";
+import { IngestWorker } from "./ingest/worker";
 import { createLogger } from "./logger";
+import { createProviders } from "./providers";
 
 async function main(): Promise<void> {
   let config: Config;
@@ -30,7 +34,18 @@ async function main(): Promise<void> {
   // Works from src/ (tsx) and from dist/ (the build copies migrations next to the bundle).
   await migrate(fileURLToPath(new URL("./db/migrations/", import.meta.url)), log);
 
-  const app = createApp(config, log);
+  await ensureVectorIndex(config.embedding.dims, log);
+
+  const providers = createProviders(config);
+  const worker = new IngestWorker({
+    vision: providers.vision,
+    embedding: providers.embedding,
+    renderPage: renderPagePng,
+    log: log.child({ component: "ingest" }),
+  });
+  await worker.start();
+
+  const app = createApp(config, log, { onUploaded: () => worker.wake() });
   const server = app.listen(config.port, () => {
     log.info({ port: config.port, provider: config.llm.provider, model: config.llm.model }, "listening");
   });
@@ -38,7 +53,9 @@ async function main(): Promise<void> {
   const shutdown = (signal: string): void => {
     log.info({ signal }, "shutting down");
     server.close(() => {
-      closePool()
+      worker
+        .stop()
+        .then(() => closePool())
         .then(() => process.exit(0))
         .catch((err: unknown) => {
           log.error({ err }, "error closing database pool");

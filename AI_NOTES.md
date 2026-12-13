@@ -91,3 +91,8 @@ Each entry: what it got wrong, how it was caught, and the fix.
 - **Caught by:** the Gemini block's requirement to handle mixed models, checked against `search.ts`.
 - **Fix:** each version records its embedding model; search only uses the configured model; other documents get a Re-process action that re-embeds the stored chunks. Integration tests cover all three.
 
+
+### 2026-12-13: adding the Gemini SDK broke the Docker build
+- **What:** `@google/genai` depends on `protobufjs`, which has an install script. pnpm printed an "approve builds" notice locally and carried on, and I committed. In the image, `pnpm install --frozen-lockfile` fails on an unapproved build script (`ERR_PNPM_IGNORED_BUILDS`), so `docker compose up --build` broke.
+- **Caught by:** rebuilding the app container for the Gemini eval.
+- **Fix:** `protobufjs: false` in `allowBuilds` (pnpm-workspace.yaml); the image builds and real Gemini calls work without the script. Lesson: rebuild the image after any dependency change, not only run the tests.

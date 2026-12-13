@@ -5,6 +5,8 @@ packages:
 allowBuilds:
   argon2: true
   esbuild: true
+  # Pulled in by @google/genai. Not needed: the image builds and Gemini calls work without it.
+  protobufjs: false
 minimumReleaseAgeExclude:
   - argon2@0.45.3
   - tsx@4.23.16

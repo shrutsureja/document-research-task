@@ -45,3 +45,8 @@ Each entry: what it got wrong, how it was caught, and the fix.
 - **What:** the generated 100-page PDF was meant to have a table with wrapped cells on every 10th page, so those pages would go to layer 2. The description column was so wide that no cell wrapped, and layer 1 scored those tables 1.0.
 - **Caught by:** the integration test asserting exactly 10 vision calls got 0; printing layer 1's output for page 10 showed single-line cells.
 - **Fix:** a narrower column in `test/large-pdf.ts` (the page then scores 0.75, "wrapped cells"), in the ingestion commit.
+
+### 2026-12-13: answer prompt let the model add remarks and guesses
+- **What:** the first answer prompt only asked for labelled sentences. On real questions `claude-opus-5-5` added "The source doesn't state the currency or unit" to answers, and on an ambiguous question ("warehouse 3") guessed which warehouse was meant.
+- **Caught by:** the citation check itself flagged those sentences (no label; "3" not in the source) during the real end-to-end run.
+- **Fix:** the prompt now says to answer only what was asked, without remarks about what the sources leave out or assumptions about what the user meant. Rerun: four of four answers were a single supported sentence. There is no eval set yet to measure this properly; `pnpm eval` must be run before and after any further prompt change.

@@ -27,7 +27,23 @@ Limits that come from this, and are fine for this scope:
 ## Run locally
 
 ```bash
-cp .env.example .env      # add your model provider keys
+./setup.sh
+```
+
+The script needs only Docker with Compose v2, in bash 3.2+ on macOS or Linux (it uses no GNU-only flags). It:
+
+1. checks that Docker is installed and running and that `docker compose` (v2) works, with a message saying what to do if not;
+2. if there's no `.env`, writes one from `.env.example`: it asks for the chat provider (Anthropic, OpenAI, Gemini) and the embedding provider (OpenAI, Gemini), suggesting Gemini for both, asks only for the keys those choices need (`read -s`, never echoed), generates `SESSION_SECRET` and `POSTGRES_PASSWORD`, and writes the file with mode 600. An existing `.env` is kept unless you answer "n" to "Keep it?" (default keep), or pass `--reconfigure`; the old file is then saved as `.env.backup-<time>` (mode 600);
+3. starts Postgres, waits until it's healthy, builds and starts the app, waits for `/api/health`, and prints the URL.
+
+Without a terminal, or with `--chat`/`--embeddings`/`--yes`, it asks nothing: keys come from `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `GEMINI_API_KEY` in the environment, and with no provider named it picks one from the keys present (Gemini first). `--port N` changes the app's port (`DB_PORT` in the environment changes Postgres's). `./setup.sh --down` stops everything and keeps the data; `--down --wipe` also deletes the database volume, after you type "wipe" (or with `--yes`).
+
+Postgres sets its password only when it creates the volume. So if a volume already exists when `.env` is written, the script keeps the compose default password and says so; `./setup.sh --down --wipe` then `./setup.sh` gives a fresh database with a generated one.
+
+**Manually (or on Windows without WSL2):**
+
+```bash
+cp .env.example .env      # add your provider keys and a SESSION_SECRET
 docker compose up --build
 ```
 

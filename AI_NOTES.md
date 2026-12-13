@@ -96,3 +96,8 @@ Each entry: what it got wrong, how it was caught, and the fix.
 - **What:** `@google/genai` depends on `protobufjs`, which has an install script. pnpm printed an "approve builds" notice locally and carried on, and I committed. In the image, `pnpm install --frozen-lockfile` fails on an unapproved build script (`ERR_PNPM_IGNORED_BUILDS`), so `docker compose up --build` broke.
 - **Caught by:** rebuilding the app container for the Gemini eval.
 - **Fix:** `protobufjs: false` in `allowBuilds` (pnpm-workspace.yaml); the image builds and real Gemini calls work without the script. Lesson: rebuild the image after any dependency change, not only run the tests.
+
+### 2026-12-13: setup.sh reset the database password on reconfigure
+- **What:** when `.env` was rewritten and a database volume already existed, the script assumed the volume used compose's default password. A volume that setup.sh itself had created uses a generated one, so after "Keep it? n" the app failed with "password authentication failed".
+- **Caught by:** the reconfigure test in a temporary copy of the repo.
+- **Fix:** with an existing volume, carry over `POSTGRES_PASSWORD` from the current `.env`, and use the compose default only when there is none. Re-tested: reconfigure onto the existing volume starts the app.

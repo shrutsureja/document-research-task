@@ -46,7 +46,7 @@ Each adapter is one file in `apps/api/src/providers/` and uses that vendor's off
 
 ## Choosing providers
 
-`CHAT_PROVIDER` (anthropic, openai, gemini) and `EMBEDDING_PROVIDER` (openai, gemini) are independent. Models default per provider (`config/index.ts`): `claude-opus-5-5`, `gpt-6.3-astra`, `gemini-3.5-flash-lite` for chat; `text-embedding-3-small`, `gemini-embedding-2` for embeddings. Vision follows the chat provider and model unless `VISION_PROVIDER`/`VISION_MODEL` are set. With only `GEMINI_API_KEY` set and no provider named, everything defaults to Gemini. The older `LLM_PROVIDER`/`LLM_MODEL` names still work; an old `LLM_MODEL` isn't carried over to a different `CHAT_PROVIDER`. A model id that obviously belongs to another vendor (a `claude-` model with `CHAT_PROVIDER=gemini`) is a startup error that names the variable.
+`LLM_PROVIDER` (anthropic, openai, gemini; alias `CHAT_PROVIDER`) and `EMBEDDING_PROVIDER` (openai, gemini) are independent. Models default per provider (`config/index.ts`): `claude-opus-5-5`, `gpt-6.3-astra`, `gemini-3.5-flash-lite` for chat; `text-embedding-3-small`, `gemini-embedding-2` for embeddings. Vision follows the chat provider and model unless `VISION_PROVIDER`/`VISION_MODEL` are set. With only `GEMINI_API_KEY` set and no provider named, everything defaults to Gemini. A model id that obviously belongs to another vendor (`LLM_MODEL=claude-opus-5-5` with `LLM_PROVIDER=gemini`, say after switching provider but not model) is a startup error that names the variable.
 
 Gate 1's cutoff depends on the embedding model, so it has a default per model (`SIMILARITY_CUTOFFS`), each picked from `pnpm eval --sweep` data. `SIMILARITY_CUTOFF` overrides it; a model with no default requires it.
 

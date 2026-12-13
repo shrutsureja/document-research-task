@@ -200,7 +200,7 @@ write_env() {
     case "$line" in
       DATABASE_URL=*) printf 'DATABASE_URL=postgres://app:%s@localhost:5432/app\n' "$db_password" ;;
       SESSION_SECRET=*) printf 'SESSION_SECRET=%s\n' "$session_secret" ;;
-      CHAT_PROVIDER=*) printf 'CHAT_PROVIDER=%s\n' "$CHAT" ;;
+      LLM_PROVIDER=*) printf 'LLM_PROVIDER=%s\n' "$CHAT" ;;
       EMBEDDING_PROVIDER=*) printf 'EMBEDDING_PROVIDER=%s\n' "$EMBEDDINGS" ;;
       ANTHROPIC_API_KEY=*) [ "$ANTHROPIC_KEY_NEEDED" -eq 1 ] && printf 'ANTHROPIC_API_KEY=%s\n' "$ANTHROPIC_API_KEY" || printf 'ANTHROPIC_API_KEY=\n' ;;
       OPENAI_API_KEY=*) [ "$OPENAI_KEY_NEEDED" -eq 1 ] && printf 'OPENAI_API_KEY=%s\n' "$OPENAI_API_KEY" || printf 'OPENAI_API_KEY=\n' ;;

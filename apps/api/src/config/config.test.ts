@@ -46,10 +46,11 @@ describe("loadConfig", () => {
     );
   });
 
-  it("CHAT_PROVIDER and LLM_PROVIDER both work; each provider has its default model", () => {
-    expect(loadConfig({ ...base, CHAT_PROVIDER: "gemini" }).llm).toEqual({ provider: "gemini", model: "gemini-3.5-flash-lite" });
-    expect(loadConfig({ ...base, LLM_PROVIDER: "openai", LLM_MODEL: "m" }).llm).toEqual({ provider: "openai", model: "m" });
-    expect(loadConfig({ ...base, CHAT_PROVIDER: "anthropic", LLM_PROVIDER: "openai" }).llm.provider).toBe("anthropic");
+  it("LLM_PROVIDER, or its alias CHAT_PROVIDER, picks the chat provider; each provider has a default model", () => {
+    expect(loadConfig({ ...base, LLM_PROVIDER: "gemini" }).llm).toEqual({ provider: "gemini", model: "gemini-3.5-flash-lite" });
+    expect(loadConfig({ ...base, CHAT_PROVIDER: "openai", CHAT_MODEL: "m" }).llm).toEqual({ provider: "openai", model: "m" });
+    expect(loadConfig({ ...base, LLM_PROVIDER: "openai", CHAT_PROVIDER: "openai" }).llm.provider).toBe("openai");
+    expect(() => loadConfig({ ...base, LLM_PROVIDER: "anthropic", CHAT_PROVIDER: "openai" })).toThrow(/disagree/);
   });
 
   it("with only a Gemini key, chat, vision and embeddings default to Gemini", () => {
@@ -62,16 +63,14 @@ describe("loadConfig", () => {
   });
 
   it("chat and embedding providers are independent: Claude for chat, Gemini for embeddings", () => {
-    const c = loadConfig({ ...base, CHAT_PROVIDER: "anthropic", EMBEDDING_PROVIDER: "gemini", SIMILARITY_CUTOFF: "0.3" });
+    const c = loadConfig({ ...base, LLM_PROVIDER: "anthropic", EMBEDDING_PROVIDER: "gemini", SIMILARITY_CUTOFF: "0.3" });
     expect(c.llm.provider).toBe("anthropic");
     expect(c.embedding.provider).toBe("gemini");
     expect(missingProviderKeys(c)).toEqual(["anthropic", "gemini"]);
   });
 
-  it("an old LLM_MODEL doesn't carry over to a different CHAT_PROVIDER; a model of another vendor is an error", () => {
-    const c = loadConfig({ ...base, LLM_PROVIDER: "anthropic", LLM_MODEL: "claude-opus-5-5", CHAT_PROVIDER: "gemini", EMBEDDING_PROVIDER: "openai" });
-    expect(c.llm).toEqual({ provider: "gemini", model: "gemini-3.5-flash-lite" });
-    expect(() => loadConfig({ ...base, CHAT_PROVIDER: "gemini", CHAT_MODEL: "claude-opus-5-5" })).toThrow(/is an anthropic model/);
+  it("a model id of another vendor is a startup error naming the variable", () => {
+    expect(() => loadConfig({ ...base, LLM_PROVIDER: "gemini", LLM_MODEL: "claude-opus-5-5" })).toThrow(/LLM_MODEL: "claude-opus-5-5" is an anthropic model/);
     expect(() =>
       loadConfig({ ...base, EMBEDDING_PROVIDER: "gemini", EMBEDDING_MODEL: "text-embedding-3-small" }),
     ).toThrow(/EMBEDDING_MODEL/);

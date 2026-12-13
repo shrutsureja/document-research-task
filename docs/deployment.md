@@ -88,7 +88,7 @@ Everything is read from env and validated with zod at startup (`apps/api/src/con
 | `SESSION_SECRET` | 32+ random characters | Signs session cookies. Compose has a local-only default; hosted deploys must set their own. |
 | `COOKIE_SECURE` | `true` | Defaults to `true` when `NODE_ENV=production`. Compose sets `false` because it serves plain http on localhost. |
 | `SESSION_TTL_DAYS` | `30` | |
-| `CHAT_PROVIDER` / `CHAT_MODEL` | `anthropic` / that provider's default | Or `openai`, `gemini`. With only `GEMINI_API_KEY` set, defaults to `gemini`. `LLM_PROVIDER` / `LLM_MODEL` are accepted as older names. See [model-providers.md](model-providers.md). |
+| `LLM_PROVIDER` / `LLM_MODEL` | `anthropic` / that provider's default | Or `openai`, `gemini`. With only `GEMINI_API_KEY` set, defaults to `gemini`. `CHAT_PROVIDER` / `CHAT_MODEL` are accepted as aliases (setting both to different values is an error). See [model-providers.md](model-providers.md). |
 | `VISION_PROVIDER` / `VISION_MODEL` | The chat provider and model | Used only for table and scan transcription. A different provider gets its own default model. |
 | `EMBEDDING_PROVIDER` / `EMBEDDING_MODEL` / `EMBEDDING_DIMS` | `openai` / that provider's default / `1536` | Or `gemini` (`gemini-embedding-2`). Independent of the chat provider. |
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` | | Only the ones for the providers in use |

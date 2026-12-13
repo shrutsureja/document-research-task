@@ -9,7 +9,7 @@ export type ProviderName = z.infer<typeof providerName>;
 const embeddingProviderName = z.enum(["openai", "gemini"]);
 export type EmbeddingProviderName = z.infer<typeof embeddingProviderName>;
 
-/** The chat model used when CHAT_MODEL isn't set: the one each provider was evaluated with. */
+/** The chat model used when LLM_MODEL isn't set: the one each provider was evaluated with. */
 export const DEFAULT_CHAT_MODEL: Record<ProviderName, string> = {
   anthropic: "claude-opus-5-5",
   openai: "gpt-6.3-astra",
@@ -51,11 +51,11 @@ const envSchema = z.object({
   /** Directory of the static Next.js export. Express serves it when set. */
   STATIC_DIR: optionalString,
 
-  /** Chat model provider. LLM_PROVIDER / LLM_MODEL are older names for the same settings. */
-  CHAT_PROVIDER: providerName.optional(),
-  CHAT_MODEL: optionalString,
+  /** Chat model provider and model. CHAT_PROVIDER / CHAT_MODEL are accepted as aliases. */
   LLM_PROVIDER: providerName.optional(),
   LLM_MODEL: optionalString,
+  CHAT_PROVIDER: providerName.optional(),
+  CHAT_MODEL: optionalString,
   VISION_PROVIDER: providerName.optional(),
   VISION_MODEL: optionalString,
   EMBEDDING_PROVIDER: embeddingProviderName.optional(),
@@ -96,6 +96,13 @@ export class ConfigError extends Error {
   }
 }
 
+/** Two names for one setting may both be set only to the same value. */
+function aliasConflict(name: string, value: string | undefined, alias: string, aliasValue: string | undefined): string | undefined {
+  return value !== undefined && aliasValue !== undefined && value !== aliasValue
+    ? `${name} and ${alias} are the same setting but disagree ("${value}" vs "${aliasValue}"). Set only ${name}.`
+    : undefined;
+}
+
 /** Which vendor a model id obviously belongs to, from its name; undefined when unsure. */
 function vendorOf(model: string): ProviderName | undefined {
   if (model.startsWith("claude-")) return "anthropic";
@@ -126,16 +133,19 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
   };
   // With only a Gemini key, Gemini is the default for everything (the free-key path).
   const onlyGemini = keys.gemini !== undefined && keys.anthropic === undefined && keys.openai === undefined;
-  const chatProvider = e.CHAT_PROVIDER ?? e.LLM_PROVIDER ?? (onlyGemini ? "gemini" : "anthropic");
-  // The older LLM_MODEL belongs to LLM_PROVIDER: it doesn't carry over to another CHAT_PROVIDER.
-  const legacyModel = e.CHAT_PROVIDER === undefined || e.CHAT_PROVIDER === e.LLM_PROVIDER ? e.LLM_MODEL : undefined;
-  const chatModel = e.CHAT_MODEL ?? legacyModel ?? DEFAULT_CHAT_MODEL[chatProvider];
+  const conflicts = [
+    aliasConflict("LLM_PROVIDER", e.LLM_PROVIDER, "CHAT_PROVIDER", e.CHAT_PROVIDER),
+    aliasConflict("LLM_MODEL", e.LLM_MODEL, "CHAT_MODEL", e.CHAT_MODEL),
+  ].filter((m): m is string => m !== undefined);
+  if (conflicts.length > 0) throw new ConfigError(conflicts);
+  const chatProvider = e.LLM_PROVIDER ?? e.CHAT_PROVIDER ?? (onlyGemini ? "gemini" : "anthropic");
+  const chatModel = e.LLM_MODEL ?? e.CHAT_MODEL ?? DEFAULT_CHAT_MODEL[chatProvider];
   const visionProvider = e.VISION_PROVIDER ?? chatProvider;
   const visionModel = e.VISION_MODEL ?? (visionProvider === chatProvider ? chatModel : DEFAULT_CHAT_MODEL[visionProvider]);
   const embeddingProvider = e.EMBEDDING_PROVIDER ?? (onlyGemini ? "gemini" : "openai");
   const embeddingModel = e.EMBEDDING_MODEL ?? DEFAULT_EMBEDDING_MODEL[embeddingProvider];
   const mismatches = [
-    vendorMismatch("CHAT_MODEL", chatModel, chatProvider),
+    vendorMismatch(e.LLM_MODEL === undefined && e.CHAT_MODEL !== undefined ? "CHAT_MODEL" : "LLM_MODEL", chatModel, chatProvider),
     vendorMismatch("VISION_MODEL", visionModel, visionProvider),
     vendorMismatch("EMBEDDING_MODEL", embeddingModel, embeddingProvider),
   ].filter((m): m is string => m !== undefined);

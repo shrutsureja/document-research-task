@@ -38,15 +38,17 @@ docs/          this folder
 | Table | Key columns | Notes |
 |---|---|---|
 | `users` | id, email, password_hash | |
-| `sessions` | id, user_id, expires_at | httpOnly cookie holds the session id |
+| `sessions` | id, user_id, token_hash, expires_at | The signed httpOnly cookie holds a random token; only its SHA-256 is stored |
 | `documents` | id, user_id, title, current_version_id | |
 | `document_versions` | id, document_id, user_id, version_no, status, file_bytes (`bytea`), page_count, error | status: `queued`, `processing`, `ready`, `failed` |
 | `pages` | id, version_id, user_id, page_no, text, transcription, table_confidence | |
-| `chunks` | id, version_id, user_id, page_no, kind (`text` / `table`), content, tsv, embedding `vector(n)`, embedding_model | HNSW index on embedding, GIN index on tsv |
+| `chunks` | id, version_id, user_id, page_no, ordinal, kind (`text` / `table`), content, tsv, embedding `vector`, embedding_model, embedding_dims | GIN index on tsv. The vector column has no fixed dimension so it can follow `EMBEDDING_MODEL`; the HNSW index is an expression index per dimension (`(embedding::vector(n))`), added with ingestion |
 | `chats`, `messages` | id, user_id, …, citations (jsonb) | Citations store chunk ids plus a snippet; scrubbed on delete |
 
 - Every table carries `user_id`, even when it can be derived through a join. Each query can then filter by owner directly, and a missing filter shows up in review.
-- All foreign keys are `ON DELETE CASCADE`.
+- All foreign keys are `ON DELETE CASCADE`. Child tables reference their parent by `(id, user_id)`, so ownership can't disagree between parent and child.
+- `schema_migrations` (name, applied_at) records applied migrations. It's the only table without `user_id`, because it holds no user data.
+- Schema: `apps/api/src/db/migrations/001_init.sql`.
 
 ## Request flows
 

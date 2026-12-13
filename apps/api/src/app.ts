@@ -1,0 +1,55 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import cookieParser from "cookie-parser";
+import express, { type Express } from "express";
+import { pinoHttp } from "pino-http";
+import type { Config } from "./config";
+import { apiNotFound, errorHandler } from "./http/errors";
+import type { Logger } from "./logger";
+import { authRouter } from "./routes/auth";
+
+/** Builds the Express app: the API under /api and, when configured, the static web build. */
+export function createApp(config: Config, log: Logger): Express {
+  const app = express();
+  app.disable("x-powered-by");
+  app.set("trust proxy", 1);
+
+  app.use(
+    pinoHttp({
+      logger: log,
+      // Log method, path and status only: never bodies or query strings.
+      serializers: {
+        req: (req: { method: string; url: string }) => ({ method: req.method, path: req.url.split("?")[0] }),
+        res: (res: { statusCode: number }) => ({ status: res.statusCode }),
+      },
+      autoLogging: { ignore: (req) => !(req.url ?? "").startsWith("/api") },
+    }),
+  );
+
+  const api = express.Router();
+  api.use(express.json({ limit: "100kb" }));
+  api.use(cookieParser(config.sessionSecret));
+  api.use((_req, res, next) => {
+    res.setHeader("Cache-Control", "no-store");
+    next();
+  });
+  api.get("/health", (_req, res) => {
+    res.json({ ok: true });
+  });
+  api.use("/auth", authRouter(config));
+  api.use(apiNotFound);
+  app.use("/api", api);
+
+  if (config.staticDir) {
+    const dir = config.staticDir;
+    app.use(express.static(dir, { extensions: ["html"], index: "index.html" }));
+    const notFoundPage = join(dir, "404.html");
+    app.use((_req, res) => {
+      if (existsSync(notFoundPage)) res.status(404).sendFile(notFoundPage);
+      else res.status(404).send("Not found");
+    });
+  }
+
+  app.use(errorHandler(log));
+  return app;
+}

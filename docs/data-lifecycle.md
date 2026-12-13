@@ -3,6 +3,8 @@
 ## Privacy: every query is scoped to its owner
 
 - **One data-access layer.** `apps/api/src/data/` is the only code that queries the database. Every function there takes `userId` as its first argument and filters on it. Routes and services never write SQL.
+  - The exceptions are the lookups that *establish* a userId: `createUser` and `findUserByEmail` (sign-up, login) and `findSessionUser` (resolving a session cookie).
+- **The schema enforces ownership too.** Child tables reference their parent by `(id, user_id)`, so a page, chunk, version or message can't point at a parent owned by another user even if the data layer had a bug.
 - **Every table carries `user_id`**, including pages and chunks, so even search queries filter by owner directly.
 - **Files are served only through an authenticated route** that checks ownership. There are no public file URLs.
 - **The isolation test** signs in as user B and tries to list, read, search, cite, download and delete user A's documents by guessing ids. Every attempt must return 404.
@@ -34,3 +36,7 @@ Because file bytes live in Postgres, there is no file on disk left behind. Postg
 ## Accounts
 
 Deleting the account removes the user row, and everything above cascades from it.
+
+- Passwords are hashed with argon2id. Login answers "email or password is incorrect" for both an unknown email and a wrong password, and verifies against a dummy hash for unknown emails so the timing matches.
+- The session cookie (`sid`) is a random 32-byte token, signed with `SESSION_SECRET`, `httpOnly`, `sameSite=lax`, `secure` in production. The database stores only its SHA-256, so a database leak doesn't hand out live sessions. Logout deletes the session row.
+- Not built: rate limiting on login, email verification, password reset.

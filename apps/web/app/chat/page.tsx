@@ -464,7 +464,7 @@ function ChatThread({ chatId, onChanged }: { chatId: string; onChanged: () => Pr
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
       <main className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-slate-200 bg-white px-5 py-2 text-xs text-slate-600">
+        <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-2 border-b border-slate-200 bg-white px-5 py-1.5 text-xs text-slate-600">
           <span className="font-medium text-slate-500">Searching</span>
           {chat.scope === "all" ? (
             <span className="rounded-full bg-slate-100 px-2 py-0.5">All your documents</span>

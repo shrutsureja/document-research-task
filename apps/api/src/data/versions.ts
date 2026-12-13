@@ -280,3 +280,19 @@ export async function completeVersion(userId: string, versionId: string): Promis
     }
   });
 }
+
+export interface PageSummaryRow {
+  pageNo: number;
+  tableConfidence: number | null;
+  layer2: Layer2Result | null;
+}
+
+/** Page outcomes for the progress display: no page text. */
+export async function listPageSummaries(userId: string, versionId: string): Promise<PageSummaryRow[]> {
+  const { rows } = await getPool().query<PageSummaryRow>(
+    `SELECT page_no AS "pageNo", table_confidence AS "tableConfidence", layer2
+       FROM pages WHERE user_id = $1 AND version_id = $2 ORDER BY page_no`,
+    [userId, versionId],
+  );
+  return rows;
+}

@@ -1,15 +1,29 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
-import type { PublicUser } from "@app/shared";
-import { getMe, logOut } from "@/lib/api";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { MAX_UPLOAD_MB, type DocumentSummary, type PageList, type PageSummary, type PublicUser } from "@app/shared";
+import { ApiRequestError, getDocumentPages, getMe, listDocuments, logOut, uploadDocument } from "@/lib/api";
 
 type State = { kind: "loading" } | { kind: "ready"; user: PublicUser } | { kind: "error"; message: string };
+
+const POLL_MS = 2000;
+const ACCEPT = ".pdf,.txt,.md,application/pdf,text/plain,text/markdown";
+
+function isActive(doc: DocumentSummary): boolean {
+  const status = doc.latest?.status;
+  return status === "queued" || status === "processing";
+}
+
+function errorText(err: unknown, fallback: string): string {
+  return err instanceof ApiRequestError ? err.message : fallback;
+}
 
 export default function DocumentsPage(): ReactNode {
   const router = useRouter();
   const [state, setState] = useState<State>({ kind: "loading" });
+  const [docs, setDocs] = useState<DocumentSummary[] | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
 
   useEffect(() => {
     getMe()
@@ -19,6 +33,31 @@ export default function DocumentsPage(): ReactNode {
       })
       .catch(() => setState({ kind: "error", message: "Couldn't load your account. Please refresh." }));
   }, [router]);
+
+  const refresh = useCallback(async (): Promise<void> => {
+    try {
+      setDocs(await listDocuments());
+      setListError(null);
+    } catch (err: unknown) {
+      if (err instanceof ApiRequestError && err.status === 401) {
+        router.replace("/login/");
+        return;
+      }
+      setListError(errorText(err, "Couldn't load your documents."));
+    }
+  }, [router]);
+
+  useEffect(() => {
+    if (state.kind === "ready") void refresh();
+  }, [state.kind, refresh]);
+
+  // Poll only while something is queued or processing.
+  const anyActive = docs?.some(isActive) ?? false;
+  useEffect(() => {
+    if (!anyActive) return;
+    const timer = setInterval(() => void refresh(), POLL_MS);
+    return () => clearInterval(timer);
+  }, [anyActive, refresh]);
 
   async function onLogout(): Promise<void> {
     try {
@@ -53,10 +92,254 @@ export default function DocumentsPage(): ReactNode {
           </button>
         </div>
       </header>
-      <main className="mx-auto max-w-3xl px-6 py-10">
-        <h1 className="mb-2 text-xl font-semibold">Your documents</h1>
-        <p className="text-sm text-slate-600">Uploading and asking questions come next. You are signed in.</p>
+      <main className="mx-auto max-w-3xl space-y-8 px-6 py-10">
+        <h1 className="text-xl font-semibold">Your documents</h1>
+        <UploadForm onUploaded={refresh} />
+        <section aria-labelledby="doc-list-heading">
+          <h2 id="doc-list-heading" className="mb-3 text-base font-semibold">
+            Uploaded
+          </h2>
+          {listError && (
+            <p role="alert" className="mb-3 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
+              {listError}
+            </p>
+          )}
+          {docs === null ? (
+            <p className="text-sm text-slate-500">Loading…</p>
+          ) : docs.length === 0 ? (
+            <p className="text-sm text-slate-600">No documents yet. Upload one above.</p>
+          ) : (
+            <ul className="space-y-3">
+              {docs.map((doc) => (
+                <DocumentRow key={doc.id} doc={doc} />
+              ))}
+            </ul>
+          )}
+        </section>
       </main>
     </div>
+  );
+}
+
+function UploadForm({ onUploaded }: { onUploaded: () => Promise<void> }): ReactNode {
+  const id = useId();
+  const input = useRef<HTMLInputElement>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  async function onSubmit(e: FormEvent<HTMLFormElement>): Promise<void> {
+    e.preventDefault();
+    setError(null);
+    setNotice(null);
+    if (!file) {
+      setError("Choose a file to upload.");
+      return;
+    }
+    // The server enforces the cap too; checking here saves sending a file that will be refused.
+    if (file.size > MAX_UPLOAD_MB * 1024 * 1024) {
+      setError(`This file is ${(file.size / 1024 / 1024).toFixed(1)} MB. Files can be at most ${MAX_UPLOAD_MB} MB.`);
+      return;
+    }
+    setBusy(true);
+    try {
+      const doc = await uploadDocument(file);
+      setNotice(`Uploaded "${doc.title}". Processing has started.`);
+      setFile(null);
+      if (input.current) input.current.value = "";
+      await onUploaded();
+    } catch (err: unknown) {
+      setError(errorText(err, "Upload failed. Please try again."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section aria-labelledby={`${id}-heading`} className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
+      <h2 id={`${id}-heading`} className="mb-3 text-base font-semibold">
+        Upload a document
+      </h2>
+      <form
+        onSubmit={(e) => {
+          void onSubmit(e);
+        }}
+        className="space-y-3"
+      >
+        <div>
+          <label htmlFor={`${id}-file`} className="mb-1 block text-sm font-medium">
+            File
+          </label>
+          <input
+            ref={input}
+            id={`${id}-file`}
+            type="file"
+            accept={ACCEPT}
+            aria-describedby={`${id}-hint`}
+            onChange={(e) => {
+              setFile(e.target.files?.[0] ?? null);
+              setError(null);
+              setNotice(null);
+            }}
+            className="block w-full text-sm file:mr-3 file:rounded-md file:border-0 file:bg-slate-100 file:px-3 file:py-1.5 file:text-sm file:font-medium hover:file:bg-slate-200 focus-visible:outline-2 focus-visible:outline-blue-700"
+          />
+          <p id={`${id}-hint`} className="mt-1 text-xs text-slate-500">
+            PDF, .txt or .md, up to {MAX_UPLOAD_MB} MB.
+          </p>
+        </div>
+        {error && (
+          <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
+            {error}
+          </p>
+        )}
+        {notice && (
+          <p role="status" className="rounded-md bg-green-50 px-3 py-2 text-sm text-green-800">
+            {notice}
+          </p>
+        )}
+        <button
+          type="submit"
+          disabled={busy}
+          className="rounded-md bg-blue-700 px-4 py-2 text-sm font-medium text-white hover:bg-blue-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 disabled:opacity-60"
+        >
+          {busy ? "Uploading…" : "Upload"}
+        </button>
+      </form>
+    </section>
+  );
+}
+
+const STATUS_STYLE: Record<string, string> = {
+  queued: "bg-slate-100 text-slate-700",
+  processing: "bg-blue-50 text-blue-800",
+  ready: "bg-green-50 text-green-800",
+  failed: "bg-red-50 text-red-800",
+};
+
+function progressLabel(doc: DocumentSummary): string | null {
+  const v = doc.latest;
+  if (!v) return null;
+  if (v.status === "queued") return "Waiting to start";
+  if (v.status !== "processing") return null;
+  if (v.stage === "embedding") return "Indexing for search";
+  if (v.pageCount === null) return "Opening the file";
+  return `Reading pages: ${v.pagesDone} of ${v.pageCount}`;
+}
+
+function DocumentRow({ doc }: { doc: DocumentSummary }): ReactNode {
+  const v = doc.latest;
+  const status = v?.status ?? "queued";
+  const progress = progressLabel(doc);
+  const pct = v?.pageCount ? Math.round((v.pagesDone / v.pageCount) * 100) : 0;
+  return (
+    <li className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <div>
+          <h3 className="font-medium">{doc.title}</h3>
+          <p className="text-xs text-slate-500">
+            {v ? `Version ${v.versionNo} · ${v.fileName}` : "No version"}
+            {v?.pageCount ? ` · ${v.pageCount} ${v.pageCount === 1 ? "page" : "pages"}` : ""}
+          </p>
+        </div>
+        <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${STATUS_STYLE[status] ?? ""}`}>{status}</span>
+      </div>
+      {progress && (
+        <div className="mt-3">
+          <p className="mb-1 text-xs text-slate-600">{progress}</p>
+          {v?.status === "processing" && v.stage === "reading" && v.pageCount !== null && (
+            <div
+              role="progressbar"
+              aria-label={`Processing ${doc.title}`}
+              aria-valuemin={0}
+              aria-valuemax={v.pageCount}
+              aria-valuenow={v.pagesDone}
+              className="h-1.5 overflow-hidden rounded-full bg-slate-100"
+            >
+              <div className="h-full bg-blue-600 transition-[width]" style={{ width: `${pct}%` }} />
+            </div>
+          )}
+        </div>
+      )}
+      {v?.status === "failed" && (
+        <p className="mt-3 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
+          {v.error ?? "Processing failed."}
+        </p>
+      )}
+      {v && (v.status === "ready" || v.status === "failed") && v.pagesDone > 0 && <PageDetails documentId={doc.id} />}
+    </li>
+  );
+}
+
+const LAYER2_TEXT: Record<NonNullable<PageSummary["layer2"]>, string> = {
+  accepted: "Table read by the vision model; passed the number check",
+  rejected: "Table may be imperfect: the vision transcription failed the number check",
+  unavailable: "Table may be imperfect: the vision model was unavailable",
+  scan: "Scanned page, transcribed by the vision model",
+  unreadable: "Scanned page that couldn't be read",
+};
+
+/** Loads page outcomes when opened. Lists only pages with a table or a vision step. */
+function PageDetails({ documentId }: { documentId: string }): ReactNode {
+  const [data, setData] = useState<PageList | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  function onToggle(open: boolean): void {
+    if (!open || data) return;
+    getDocumentPages(documentId)
+      .then(setData)
+      .catch((err: unknown) => setError(errorText(err, "Couldn't load page details.")));
+  }
+
+  const notable = data?.pages.filter((p) => p.tableConfidence !== null || p.layer2 !== null) ?? [];
+  const visionPages = notable.filter((p) => p.layer2 !== null).length;
+
+  return (
+    <details className="mt-3 text-sm" onToggle={(e) => onToggle(e.currentTarget.open)}>
+      <summary className="cursor-pointer text-slate-700 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-blue-700">
+        Page details
+      </summary>
+      <div className="mt-2">
+        {error && (
+          <p role="alert" className="text-red-700">
+            {error}
+          </p>
+        )}
+        {!data && !error && <p className="text-slate-500">Loading…</p>}
+        {data && notable.length === 0 && <p className="text-slate-600">No tables found; plain text only.</p>}
+        {data && notable.length > 0 && (
+          <>
+            <p className="mb-2 text-slate-600">
+              {notable.length} {notable.length === 1 ? "page has" : "pages have"} tables; {visionPages} went to the
+              vision model.
+            </p>
+            <table className="w-full text-left text-xs">
+              <thead className="text-slate-500">
+                <tr>
+                  <th scope="col" className="py-1 pr-3 font-medium">
+                    Page
+                  </th>
+                  <th scope="col" className="py-1 pr-3 font-medium">
+                    Layout confidence
+                  </th>
+                  <th scope="col" className="py-1 font-medium">
+                    Vision model
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {notable.map((p) => (
+                  <tr key={p.pageNo} className="border-t border-slate-100">
+                    <td className="py-1 pr-3">{p.pageNo}</td>
+                    <td className="py-1 pr-3">{p.tableConfidence === null ? "–" : p.tableConfidence.toFixed(2)}</td>
+                    <td className="py-1">{p.layer2 ? LAYER2_TEXT[p.layer2] : "Not needed"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </>
+        )}
+      </div>
+    </details>
   );
 }

@@ -40,3 +40,16 @@ export type DocumentResponse = z.infer<typeof documentResponseSchema>;
 export const MAX_UPLOAD_MB = 25;
 
 export const uploadFileNameSchema = z.string().trim().min(1).max(255);
+
+/** Per-page processing detail: no page text, only what happened to the page. */
+export const pageSummarySchema = z.object({
+  pageNo: z.number().int(),
+  /** Lowest layer 1 table confidence on the page; null when no table was found. */
+  tableConfidence: z.number().nullable(),
+  /** What the vision model did with the page; null when it wasn't needed. See docs/table-extraction.md. */
+  layer2: z.enum(["accepted", "rejected", "unavailable", "scan", "unreadable"]).nullable(),
+});
+export type PageSummary = z.infer<typeof pageSummarySchema>;
+
+export const pageListSchema = z.object({ versionId: z.uuid().nullable(), pages: z.array(pageSummarySchema) });
+export type PageList = z.infer<typeof pageListSchema>;

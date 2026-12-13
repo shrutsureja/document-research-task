@@ -1,5 +1,15 @@
 // The one client module for the API. Same-origin /api paths with cookies; no base URL.
-import { apiErrorSchema, meResponseSchema, type Credentials, type PublicUser } from "@app/shared";
+import {
+  apiErrorSchema,
+  documentListSchema,
+  documentResponseSchema,
+  meResponseSchema,
+  pageListSchema,
+  type Credentials,
+  type DocumentSummary,
+  type PageList,
+  type PublicUser,
+} from "@app/shared";
 
 export class ApiRequestError extends Error {
   constructor(
@@ -18,7 +28,8 @@ async function request(path: string, init: RequestInit = {}): Promise<Response> 
     res = await fetch(`/api${path}`, {
       ...init,
       credentials: "same-origin",
-      headers: { "Content-Type": "application/json", ...init.headers },
+      // A FormData body sets its own multipart Content-Type (with the boundary).
+      headers: init.body instanceof FormData ? init.headers : { "Content-Type": "application/json", ...init.headers },
     });
   } catch {
     throw new ApiRequestError(0, "network", "Can't reach the server. Check your connection and try again.");
@@ -57,4 +68,19 @@ export async function getMe(): Promise<PublicUser | null> {
     if (err instanceof ApiRequestError && err.status === 401) return null;
     throw err;
   }
+}
+
+export async function listDocuments(): Promise<DocumentSummary[]> {
+  return documentListSchema.parse(await (await request("/docs")).json()).documents;
+}
+
+/** Uploads one file; the server checks its type and size and queues it for processing. */
+export async function uploadDocument(file: File): Promise<DocumentSummary> {
+  const body = new FormData();
+  body.append("file", file);
+  return documentResponseSchema.parse(await (await request("/docs", { method: "POST", body })).json()).document;
+}
+
+export async function getDocumentPages(documentId: string): Promise<PageList> {
+  return pageListSchema.parse(await (await request(`/docs/${encodeURIComponent(documentId)}/pages`)).json());
 }

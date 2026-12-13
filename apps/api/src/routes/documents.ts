@@ -2,9 +2,21 @@ import { createHash } from "node:crypto";
 import { Router, type RequestHandler } from "express";
 import multer, { MulterError } from "multer";
 import { z } from "zod";
-import { uploadFileNameSchema, type DocumentList, type DocumentResponse, type DocumentSummary } from "@app/shared";
+import {
+  uploadFileNameSchema,
+  type DocumentList,
+  type DocumentResponse,
+  type DocumentSummary,
+  type PageList,
+} from "@app/shared";
 import { currentUser, requireUser } from "../auth/middleware";
-import { createUploadedDocument, getDocumentWithStatus, listDocumentsWithStatus, type DocumentWithStatus } from "../data/versions";
+import {
+  createUploadedDocument,
+  getDocumentWithStatus,
+  listDocumentsWithStatus,
+  listPageSummaries,
+  type DocumentWithStatus,
+} from "../data/versions";
 import { HttpError, notFound } from "../http/errors";
 import { MAX_UPLOAD_BYTES, MIME_TYPES, sniffFileKind, UnsupportedFileError } from "../ingest/filetype";
 
@@ -92,6 +104,19 @@ export function documentsRouter(onUploaded: () => void): Router {
     const doc = await getDocumentWithStatus(user.id, parsed.data.id);
     if (!doc) throw notFound();
     const body: DocumentResponse = { document: toSummary(doc) };
+    res.json(body);
+  });
+
+  /** Page outcomes of the newest version (the one processing, or the current one). */
+  router.get("/:id/pages", async (req, res) => {
+    const user = currentUser(res);
+    const parsed = idParam.safeParse(req.params);
+    if (!parsed.success) throw notFound();
+    const doc = await getDocumentWithStatus(user.id, parsed.data.id);
+    if (!doc) throw notFound();
+    const versionId = doc.latest?.id ?? null;
+    const pages = versionId ? await listPageSummaries(user.id, versionId) : [];
+    const body: PageList = { versionId, pages };
     res.json(body);
   });
 

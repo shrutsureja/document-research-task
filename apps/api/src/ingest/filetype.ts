@@ -29,6 +29,7 @@ export function sniffFileKind(bytes: Buffer, fileName: string): FileKind {
   if (bytes.length === 0) throw new UnsupportedFileError("The file is empty.");
   if (bytes.subarray(0, PDF_SEARCH_WINDOW).includes(PDF_MAGIC)) return "pdf";
   const ext = fileName.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1];
+  if (ext === "pdf") throw new UnsupportedFileError("This file is named .pdf but isn't a PDF.");
   if (ext !== "txt" && ext !== "md" && ext !== "markdown") {
     throw new UnsupportedFileError("Only PDF, .txt and .md files are supported.");
   }

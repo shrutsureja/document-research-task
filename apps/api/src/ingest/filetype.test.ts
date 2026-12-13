@@ -15,6 +15,7 @@ describe("sniffFileKind", () => {
   it("rejects a renamed binary, invalid UTF-8, other types and empty files", () => {
     const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
     expect(() => sniffFileKind(png, "fake.pdf")).toThrow(UnsupportedFileError);
+    expect(() => sniffFileKind(png, "fake.pdf")).toThrow(/named \.pdf but isn't a PDF/);
     expect(() => sniffFileKind(png, "fake.txt")).toThrow(/binary/);
     expect(() => sniffFileKind(Buffer.from([0xc3, 0x28]), "bad.txt")).toThrow(/UTF-8/);
     expect(() => sniffFileKind(Buffer.from("a,b"), "data.csv")).toThrow(/Only PDF/);

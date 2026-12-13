@@ -48,6 +48,20 @@ describe("documents API", () => {
     expect(list.body.documents).toHaveLength(1);
     const one = await request(app).get(`/api/docs/${res.body.document.id as string}`).set("Cookie", sid).expect(200);
     expect(one.body.document.latest.status).toBe("queued");
+
+    // Page detail of the newest version: none yet, then what ingestion recorded, never page text.
+    const id = res.body.document.id as string;
+    const versionId = res.body.document.latest.id as string;
+    const empty = await request(app).get(`/api/docs/${id}/pages`).set("Cookie", sid).expect(200);
+    expect(empty.body).toEqual({ versionId, pages: [] });
+    await useTestPool().query(
+      `INSERT INTO pages (version_id, user_id, page_no, text, table_confidence, layer2)
+       SELECT id, user_id, 1, 'secret page text', 0.7, 'accepted' FROM document_versions WHERE id = $1`,
+      [versionId],
+    );
+    const pages = await request(app).get(`/api/docs/${id}/pages`).set("Cookie", sid).expect(200);
+    expect(pages.body.pages).toEqual([{ pageNo: 1, tableConfidence: expect.closeTo(0.7, 5) as unknown, layer2: "accepted" }]);
+    expect(JSON.stringify(pages.body)).not.toContain("secret page text");
   });
 
   it("checks the type by content: a renamed binary is 415, whatever its name", async () => {
@@ -74,6 +88,7 @@ describe("documents API", () => {
     const res = await request(app).post("/api/docs").set("Cookie", a).attach("file", pdf, "x.pdf").expect(201);
     const id = res.body.document.id as string;
     await request(app).get(`/api/docs/${id}`).set("Cookie", b).expect(404);
+    await request(app).get(`/api/docs/${id}/pages`).set("Cookie", b).expect(404);
     await request(app).get("/api/docs/not-a-uuid").set("Cookie", b).expect(404);
     const list = await request(app).get("/api/docs").set("Cookie", b).expect(200);
     expect(list.body.documents).toEqual([]);

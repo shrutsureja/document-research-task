@@ -43,6 +43,15 @@ Tables are where document Q&A usually goes wrong, so they get a dedicated pipeli
 - `POST /api/docs` takes one multipart `file`, at most 25 MB (413 `file_too_large` above that, before anything is stored).
 - **The type is checked by content, never the extension:** a PDF must start with `%PDF-` (within the first 1 KB, as readers allow). `.txt` and `.md` have no magic bytes, so they must decode as UTF-8 with no NUL bytes *and* have a `.txt`/`.md` name. Anything else is 415 `unsupported_file`. A PNG renamed to `.pdf` is rejected.
 - The bytes, their SHA-256, the name and the detected MIME type go into `document_versions` in the same transaction that creates the document. Then the worker is woken.
+- `GET /api/docs/:id/pages` returns, per page of the newest version, only the table confidence and the `layer2` outcome (never page text), for the page details in the UI.
+
+### Documents page (`apps/web/app/documents/page.tsx`)
+
+- Upload control (PDF, .txt, .md; the 25 MB cap is shown and checked before sending). Server errors (wrong type, too big) appear inline under the control.
+- The document list shows title, version, file name, page count and status. While anything is `queued` or `processing`, it polls every 2 s and shows "Reading pages: n of N" with a progress bar, then "Indexing for search".
+- A `failed` document shows its error text, e.g. the `not_configured` or no-credit messages from [model-providers.md](model-providers.md).
+- "Page details" (loaded when opened) lists pages with tables: layout confidence and what the vision model did ("passed the number check", "table may be imperfect", "scanned page, transcribed").
+- Delete and new-version controls come with their backend.
 
 ## Layer 1 in detail (`apps/api/src/ingest/tables/`)
 

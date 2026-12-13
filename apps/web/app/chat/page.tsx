@@ -18,8 +18,18 @@ import type { ChatSummary, DocumentSummary, Message, PublicUser, Segment, Source
 import { InlineMarkdown, Markdown } from "@/components/Markdown";
 import { ApiRequestError, askQuestion, createChat, getChat, getMe, listChats, listDocuments } from "@/lib/api";
 
+const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600";
+
 function errorText(err: unknown, fallback: string): string {
   return err instanceof ApiRequestError ? err.message : fallback;
+}
+
+function when(iso: string): string {
+  const d = new Date(iso);
+  const days = Math.floor((Date.now() - d.getTime()) / 86_400_000);
+  if (days < 1) return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  if (days < 7) return d.toLocaleDateString([], { weekday: "short" });
+  return d.toLocaleDateString([], { day: "numeric", month: "short" });
 }
 
 export default function ChatPage(): ReactNode {
@@ -61,36 +71,63 @@ function ChatApp(): ReactNode {
   if (!user) return <p className="p-6 text-sm text-slate-500">Loading…</p>;
 
   return (
-    <div className="flex min-h-screen flex-col">
-      <header className="flex items-center justify-between border-b border-slate-200 bg-white px-6 py-3">
-        <span className="font-semibold">Document research</span>
-        <nav aria-label="Main" className="flex items-center gap-4 text-sm">
-          <Link href="/documents/" className="text-blue-700 underline">
+    // A fixed-height shell: only the thread scrolls, so the question box is always visible.
+    <div className="flex h-dvh flex-col overflow-hidden bg-slate-50">
+      <header className="flex h-14 shrink-0 items-center justify-between border-b border-slate-200 bg-white px-5">
+        <span className="flex items-center gap-2 font-semibold tracking-tight">
+          <span aria-hidden className="grid size-7 place-items-center rounded-lg bg-indigo-600 text-sm text-white">
+            D
+          </span>
+          Document research
+        </span>
+        <nav aria-label="Main" className="flex items-center gap-1 text-sm">
+          <span className="rounded-md bg-slate-100 px-3 py-1.5 font-medium text-slate-900" aria-current="page">
+            Chat
+          </span>
+          <Link href="/documents/" className={`rounded-md px-3 py-1.5 text-slate-600 hover:bg-slate-100 ${FOCUS}`}>
             Documents
           </Link>
-          <span className="text-slate-600">{user.email}</span>
+          <span className="ml-3 hidden text-xs text-slate-500 sm:inline">{user.email}</span>
         </nav>
       </header>
-      <div className="flex flex-1">
-        <aside aria-label="Chats" className="w-60 shrink-0 border-r border-slate-200 bg-white p-4">
-          <Link
-            href="/chat/"
-            className="mb-4 block rounded-md bg-blue-700 px-3 py-2 text-center text-sm font-medium text-white hover:bg-blue-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700"
-          >
-            New chat
-          </Link>
-          <ul className="space-y-1 text-sm">
-            {chats.map((c) => (
-              <li key={c.id}>
-                <Link
-                  href={`/chat/?id=${c.id}`}
-                  aria-current={c.id === chatId ? "page" : undefined}
-                  className={`block truncate rounded px-2 py-1 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-blue-700 ${c.id === chatId ? "bg-slate-100 font-medium" : ""}`}
-                >
-                  {c.title || "New chat"}
-                </Link>
-              </li>
-            ))}
+      <div className="flex min-h-0 flex-1">
+        <aside aria-label="Chats" className="hidden w-64 shrink-0 flex-col border-r border-slate-200 bg-white md:flex">
+          <div className="p-3">
+            <Link
+              href="/chat/"
+              className={`flex items-center justify-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-800 shadow-xs hover:bg-slate-50 ${FOCUS}`}
+            >
+              <span aria-hidden className="text-base leading-none">
+                +
+              </span>{" "}
+              New chat
+            </Link>
+          </div>
+          <p className="px-4 pb-1 text-xs font-medium uppercase tracking-wide text-slate-400">Recent</p>
+          <ul className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2 pb-3 text-sm">
+            {chats.length === 0 && <li className="px-2 py-1 text-slate-500">No chats yet.</li>}
+            {chats.map((c) => {
+              const active = c.id === chatId;
+              return (
+                <li key={c.id}>
+                  <Link
+                    href={`/chat/?id=${c.id}`}
+                    aria-current={active ? "page" : undefined}
+                    className={`block rounded-md px-2 py-1.5 ${active ? "bg-indigo-50 text-indigo-900" : "text-slate-700 hover:bg-slate-100"} ${FOCUS}`}
+                  >
+                    <span className="block truncate">{c.title || "New chat"}</span>
+                    <span className="flex justify-between gap-2 text-xs text-slate-500">
+                      <span className="truncate">
+                        {c.scope === "all"
+                          ? "All documents"
+                          : `${c.documents.length} document${c.documents.length === 1 ? "" : "s"}`}
+                      </span>
+                      <span className="shrink-0">{when(c.updatedAt)}</span>
+                    </span>
+                  </Link>
+                </li>
+              );
+            })}
           </ul>
         </aside>
         {chatId ? (
@@ -139,92 +176,94 @@ function NewChat({ onCreated }: { onCreated: (id: string) => void }): ReactNode 
     }
   }
 
+  const option = (value: "all" | "selected", title: string, hint: string): ReactNode => (
+    <label
+      className={`flex cursor-pointer gap-3 rounded-lg border p-3 has-focus-visible:outline-2 has-focus-visible:outline-indigo-600 ${scope === value ? "border-indigo-500 bg-indigo-50/60" : "border-slate-200 bg-white hover:bg-slate-50"}`}
+    >
+      <input
+        type="radio"
+        name={`${id}-scope`}
+        checked={scope === value}
+        onChange={() => setScope(value)}
+        className="mt-0.5 accent-indigo-600"
+      />
+      <span>
+        <span className="block text-sm font-medium text-slate-900">{title}</span>
+        <span className="block text-xs text-slate-500">{hint}</span>
+      </span>
+    </label>
+  );
+
   return (
-    <main className="mx-auto w-full max-w-xl px-6 py-10">
-      <h1 className="mb-1 text-xl font-semibold">New chat</h1>
-      <p className="mb-6 text-sm text-slate-600">Answers come only from the documents you choose, with their sources.</p>
-      <form
-        onSubmit={(e) => {
-          void onSubmit(e);
-        }}
-        className="space-y-4 rounded-lg border border-slate-200 bg-white p-5 shadow-sm"
-      >
-        <fieldset>
-          <legend className="mb-2 text-sm font-medium">Which documents should this chat use?</legend>
-          <div className="space-y-2 text-sm">
-            <label className="flex items-center gap-2">
-              <input
-                type="radio"
-                name={`${id}-scope`}
-                checked={scope === "all"}
-                onChange={() => setScope("all")}
-                className="focus-visible:outline-2 focus-visible:outline-blue-700"
-              />
-              All my documents
-            </label>
-            <label className="flex items-center gap-2">
-              <input
-                type="radio"
-                name={`${id}-scope`}
-                checked={scope === "selected"}
-                onChange={() => setScope("selected")}
-                className="focus-visible:outline-2 focus-visible:outline-blue-700"
-              />
-              Only the documents I select
-            </label>
-          </div>
-        </fieldset>
-        {scope === "selected" && (
-          <fieldset>
-            <legend className="mb-2 text-sm font-medium">Documents</legend>
-            {docs === null ? (
-              <p className="text-sm text-slate-500">Loading…</p>
-            ) : docs.length === 0 ? (
-              <p className="text-sm text-slate-600">
-                No processed documents yet.{" "}
-                <Link href="/documents/" className="text-blue-700 underline">
-                  Upload one
-                </Link>
-                .
-              </p>
-            ) : (
-              <ul className="max-h-64 space-y-1 overflow-y-auto text-sm">
-                {docs.map((d) => (
-                  <li key={d.id}>
-                    <label className="flex items-center gap-2">
-                      <input
-                        type="checkbox"
-                        checked={selected.has(d.id)}
-                        onChange={(e) => {
-                          const next = new Set(selected);
-                          if (e.target.checked) next.add(d.id);
-                          else next.delete(d.id);
-                          setSelected(next);
-                        }}
-                        className="focus-visible:outline-2 focus-visible:outline-blue-700"
-                      />
-                      {d.title}
-                      <span className="text-xs text-slate-500">v{d.latest?.versionNo ?? 1}</span>
-                    </label>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </fieldset>
-        )}
-        {error && (
-          <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
-            {error}
-          </p>
-        )}
-        <button
-          type="submit"
-          disabled={busy}
-          className="rounded-md bg-blue-700 px-4 py-2 text-sm font-medium text-white hover:bg-blue-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 disabled:opacity-60"
+    <main className="min-h-0 flex-1 overflow-y-auto">
+      <div className="mx-auto w-full max-w-xl px-6 py-14">
+        <h1 className="text-2xl font-semibold tracking-tight">Start a new chat</h1>
+        <p className="mt-1 mb-8 text-sm text-slate-600">
+          Answers come only from the documents you choose, and every sentence is checked against its source.
+        </p>
+        <form
+          onSubmit={(e) => {
+            void onSubmit(e);
+          }}
+          className="space-y-5"
         >
-          {busy ? "Starting…" : "Start chat"}
-        </button>
-      </form>
+          <fieldset className="space-y-2">
+            <legend className="mb-2 text-sm font-medium text-slate-800">Which documents should this chat use?</legend>
+            {option("all", "All my documents", "Search everything you've uploaded, including documents added later.")}
+            {option("selected", "Only the documents I pick", "Keep answers to a fixed set of documents.")}
+          </fieldset>
+          {scope === "selected" && (
+            <fieldset className="rounded-lg border border-slate-200 bg-white p-3">
+              <legend className="px-1 text-sm font-medium text-slate-800">Documents</legend>
+              {docs === null ? (
+                <p className="text-sm text-slate-500">Loading…</p>
+              ) : docs.length === 0 ? (
+                <p className="text-sm text-slate-600">
+                  No processed documents yet.{" "}
+                  <Link href="/documents/" className={`text-indigo-700 underline ${FOCUS}`}>
+                    Upload one
+                  </Link>
+                  .
+                </p>
+              ) : (
+                <ul className="max-h-64 divide-y divide-slate-100 overflow-y-auto text-sm">
+                  {docs.map((d) => (
+                    <li key={d.id}>
+                      <label className="flex cursor-pointer items-center gap-3 px-1 py-2 hover:bg-slate-50">
+                        <input
+                          type="checkbox"
+                          checked={selected.has(d.id)}
+                          onChange={(e) => {
+                            const next = new Set(selected);
+                            if (e.target.checked) next.add(d.id);
+                            else next.delete(d.id);
+                            setSelected(next);
+                          }}
+                          className={`accent-indigo-600 ${FOCUS}`}
+                        />
+                        <span className="flex-1 truncate">{d.title}</span>
+                        <span className="text-xs text-slate-500">v{d.latest?.versionNo ?? 1}</span>
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </fieldset>
+          )}
+          {error && (
+            <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
+              {error}
+            </p>
+          )}
+          <button
+            type="submit"
+            disabled={busy}
+            className={`rounded-lg bg-indigo-600 px-5 py-2.5 text-sm font-medium text-white shadow-sm hover:bg-indigo-700 disabled:opacity-60 ${FOCUS}`}
+          >
+            {busy ? "Starting…" : "Start chat"}
+          </button>
+        </form>
+      </div>
     </main>
   );
 }
@@ -245,23 +284,41 @@ function ChatThread({ chatId, onChanged }: { chatId: string; onChanged: () => Pr
   const [askError, setAskError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [highlight, setHighlight] = useState<string | null>(null);
+  const [sourcesOpen, setSourcesOpen] = useState(false);
   const bottom = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     getChat(chatId)
       .then((d) => {
         setChat(d.chat);
         setMessages(d.messages);
-        setSelectedId(d.messages.filter((m) => m.role === "assistant").at(-1)?.id ?? null);
+        setSelectedId(d.messages.filter((m) => m.role === "assistant" && m.sources.length > 0).at(-1)?.id ?? null);
       })
       .catch((err: unknown) =>
-        setLoadError(err instanceof ApiRequestError && err.status === 404 ? "This chat doesn't exist." : errorText(err, "Couldn't load the chat.")),
+        setLoadError(
+          err instanceof ApiRequestError && err.status === 404
+            ? "This chat doesn't exist."
+            : errorText(err, "Couldn't load the chat."),
+        ),
       );
   }, [chatId]);
 
   useEffect(() => {
+    if (chat) input.current?.focus();
+  }, [chat]);
+
+  useEffect(() => {
     bottom.current?.scrollIntoView({ block: "end" });
   }, [messages, pending?.text]);
+
+  // Grow the question box with its text, up to a limit.
+  useEffect(() => {
+    const el = input.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
+  }, [question]);
 
   async function send(): Promise<void> {
     const q = question.trim();
@@ -279,7 +336,7 @@ function ChatThread({ chatId, onChanged }: { chatId: string; onChanged: () => Pr
           setPending((p) => (p ? { ...p, text: p.text + event.text } : p));
         } else {
           setMessages((m) => [...m, event.message]);
-          setSelectedId(event.message.id);
+          if (event.message.sources.length > 0) setSelectedId(event.message.id);
           setHighlight(null);
           setPending(null);
         }
@@ -289,11 +346,12 @@ function ChatThread({ chatId, onChanged }: { chatId: string; onChanged: () => Pr
     } finally {
       setPending(null);
       void onChanged();
+      input.current?.focus();
     }
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>): void {
-    if (e.key === "Enter" && !e.shiftKey) {
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       void send();
     }
@@ -308,103 +366,176 @@ function ChatThread({ chatId, onChanged }: { chatId: string; onChanged: () => Pr
   if (!chat) return <p className="p-6 text-sm text-slate-500">Loading…</p>;
 
   const selected = messages.find((m) => m.id === selectedId) ?? null;
+  const last = messages.at(-1);
+  const questionShown = last?.role === "user" && last.content === pending?.question;
 
   return (
-    <div className="flex min-w-0 flex-1">
-      <main className="flex min-w-0 flex-1 flex-col">
-        <div className="border-b border-slate-200 bg-white px-6 py-2 text-xs text-slate-600">
+    <div className="flex min-h-0 min-w-0 flex-1">
+      <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-slate-200 bg-white px-5 py-2 text-xs text-slate-600">
+          <span className="font-medium text-slate-500">Searching</span>
           {chat.scope === "all" ? (
-            <>Searching: all your documents</>
+            <span className="rounded-full bg-slate-100 px-2 py-0.5">All your documents</span>
           ) : chat.documents.length === 0 ? (
-            <>Searching: the documents this chat was limited to have all been deleted</>
+            <span className="rounded-full bg-amber-50 px-2 py-0.5 text-amber-800">
+              The documents this chat was limited to have all been deleted
+            </span>
           ) : (
-            <>Searching only: {chat.documents.map((d) => d.title).join(", ")}</>
+            chat.documents.map((d) => (
+              <span key={d.id} className="max-w-48 truncate rounded-full bg-slate-100 px-2 py-0.5">
+                {d.title}
+              </span>
+            ))
           )}
         </div>
-        <div className="flex-1 space-y-4 overflow-y-auto px-6 py-6" aria-live="polite">
-          {messages.length === 0 && !pending && (
-            <p className="text-sm text-slate-600">Ask a question about your documents.</p>
-          )}
-          {messages.map((m, i) =>
-            m.role === "user" ? (
-              <UserBubble key={m.id} text={m.content} />
-            ) : (
-              <AssistantMessage
-                key={m.id}
-                message={m}
-                question={messages[i - 1]?.role === "user" ? (messages[i - 1]?.content ?? "") : ""}
-                selected={m.id === selectedId}
-                onSelect={() => setSelectedId(m.id)}
-                onLabel={(label) => {
-                  setSelectedId(m.id);
-                  setHighlight(label);
-                }}
-              />
-            ),
-          )}
-          {pending && (
-            <>
-              {!messages.some((m) => m.role === "user" && m.content === pending.question && m === messages.at(-1)) && (
-                <UserBubble text={pending.question} />
-              )}
-              <div className="rounded-lg border border-slate-200 bg-white p-4 text-sm shadow-sm">
-                {pending.searchQuery && pending.searchQuery !== pending.question && (
-                  <p className="mb-2 text-xs text-slate-500">Searched for: {pending.searchQuery}</p>
-                )}
-                <p className="whitespace-pre-wrap text-slate-800">{pending.text || "Searching your documents…"}</p>
-                <p className="mt-2 text-xs text-slate-500" role="status">
-                  {pending.text ? "Writing… sources are checked when the answer is complete." : ""}
+
+        <div className="min-h-0 flex-1 overflow-y-auto" aria-live="polite">
+          <div className="mx-auto w-full max-w-3xl space-y-7 px-5 py-8">
+            {messages.length === 0 && !pending && (
+              <div className="py-16 text-center">
+                <p className="text-lg font-medium text-slate-800">Ask anything about your documents</p>
+                <p className="mt-1 text-sm text-slate-500">
+                  Every sentence of the answer is checked against the passage it cites.
                 </p>
               </div>
-            </>
-          )}
-          <div ref={bottom} />
-        </div>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void send();
-          }}
-          className="border-t border-slate-200 bg-white px-6 py-3"
-        >
-          {askError && (
-            <p role="alert" className="mb-2 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
-              {askError}
-            </p>
-          )}
-          <label htmlFor={`${id}-q`} className="sr-only">
-            Your question
-          </label>
-          <div className="flex gap-2">
-            <textarea
-              id={`${id}-q`}
-              rows={2}
-              value={question}
-              maxLength={2000}
-              onChange={(e) => setQuestion(e.target.value)}
-              onKeyDown={onKeyDown}
-              placeholder="Ask a question (Enter to send, Shift+Enter for a new line)"
-              className="flex-1 resize-none rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-            />
-            <button
-              type="submit"
-              disabled={pending !== null || question.trim() === ""}
-              className="self-end rounded-md bg-blue-700 px-4 py-2 text-sm font-medium text-white hover:bg-blue-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 disabled:opacity-60"
-            >
-              {pending ? "Answering…" : "Ask"}
-            </button>
+            )}
+            {messages.map((m, i) =>
+              m.role === "user" ? (
+                <UserBubble key={m.id} text={m.content} />
+              ) : (
+                <AssistantMessage
+                  key={m.id}
+                  message={m}
+                  question={messages[i - 1]?.role === "user" ? (messages[i - 1]?.content ?? "") : ""}
+                  selected={m.id === selectedId}
+                  onSelect={() => {
+                    setSelectedId(m.id);
+                    setHighlight(null);
+                    setSourcesOpen(true);
+                  }}
+                  onLabel={(label) => {
+                    setSelectedId(m.id);
+                    setHighlight(label);
+                    setSourcesOpen(true);
+                  }}
+                />
+              ),
+            )}
+            {pending && (
+              <>
+                {!questionShown && <UserBubble text={pending.question} />}
+                <div className="flex gap-3">
+                  <Avatar />
+                  <div className="min-w-0 flex-1 pt-1 text-[15px] leading-7 text-slate-800">
+                    {pending.searchQuery && pending.searchQuery !== pending.question && (
+                      <SearchedFor query={pending.searchQuery} />
+                    )}
+                    {pending.text ? (
+                      <>
+                        <p className="whitespace-pre-wrap">{pending.text}</p>
+                        <p className="mt-2 text-xs text-slate-500" role="status">
+                          Writing… each sentence is checked against its source when the answer is complete.
+                        </p>
+                      </>
+                    ) : (
+                      <p className="flex items-center gap-2 text-sm text-slate-500" role="status">
+                        <span aria-hidden className="size-2 animate-pulse rounded-full bg-indigo-500" />
+                        Searching your documents…
+                      </p>
+                    )}
+                  </div>
+                </div>
+              </>
+            )}
+            <div ref={bottom} />
           </div>
-        </form>
+        </div>
+
+        <div className="shrink-0 border-t border-slate-200 bg-white px-5 pt-3 pb-2">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void send();
+            }}
+            className="mx-auto w-full max-w-3xl"
+          >
+            {askError && (
+              <p role="alert" className="mb-2 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
+                {askError}
+              </p>
+            )}
+            <label htmlFor={`${id}-q`} className="sr-only">
+              Your question
+            </label>
+            <div className="flex items-end gap-2 rounded-xl border border-slate-300 bg-white p-2 shadow-sm focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-100">
+              <textarea
+                id={`${id}-q`}
+                ref={input}
+                rows={1}
+                value={question}
+                maxLength={2000}
+                onChange={(e) => setQuestion(e.target.value)}
+                onKeyDown={onKeyDown}
+                placeholder={messages.length === 0 ? "Ask a question…" : "Ask a follow-up…"}
+                className="max-h-[200px] flex-1 resize-none bg-transparent px-2 py-1.5 text-[15px] outline-none placeholder:text-slate-400"
+              />
+              <button
+                type="submit"
+                disabled={pending !== null || question.trim() === ""}
+                aria-label={pending ? "Answering" : "Send question"}
+                className={`grid size-9 shrink-0 place-items-center rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:bg-slate-300 ${FOCUS}`}
+              >
+                {pending ? (
+                  <span
+                    aria-hidden
+                    className="size-3.5 animate-spin rounded-full border-2 border-white border-t-transparent"
+                  />
+                ) : (
+                  <svg aria-hidden viewBox="0 0 20 20" className="size-4" fill="currentColor">
+                    <path d="M3.1 2.3a.75.75 0 0 1 .8-.1l14 7.1a.75.75 0 0 1 0 1.4l-14 7.1a.75.75 0 0 1-1-.9L4.6 10 2.9 3.1a.75.75 0 0 1 .2-.8Zm2.9 8.45-1.2 4.9L15.4 10 4.8 4.35l1.2 4.9h5.25a.75.75 0 0 1 0 1.5H6Z" />
+                  </svg>
+                )}
+              </button>
+            </div>
+            <p className="mt-1.5 text-center text-xs text-slate-400">Enter to send · Shift+Enter for a new line</p>
+          </form>
+        </div>
       </main>
-      <SourcesPanel message={selected} highlight={highlight} />
+      <SourcesPanel message={selected} highlight={highlight} open={sourcesOpen} onClose={() => setSourcesOpen(false)} />
     </div>
+  );
+}
+
+function Avatar(): ReactNode {
+  return (
+    <span
+      aria-hidden
+      className="grid size-8 shrink-0 place-items-center rounded-full bg-indigo-100 text-xs font-semibold text-indigo-700"
+    >
+      AI
+    </span>
+  );
+}
+
+function SearchedFor({ query }: { query: string }): ReactNode {
+  return (
+    <p className="mb-1 flex items-center gap-1.5 text-xs text-slate-500">
+      <svg aria-hidden viewBox="0 0 20 20" className="size-3.5 shrink-0" fill="currentColor">
+        <path d="M9 3.5a5.5 5.5 0 1 0 3.4 9.83l3.64 3.63a.75.75 0 1 0 1.06-1.06l-3.63-3.64A5.5 5.5 0 0 0 9 3.5ZM5 9a4 4 0 1 1 8 0 4 4 0 0 1-8 0Z" />
+      </svg>
+      <span>
+        Searched for: <span className="text-slate-700">{query}</span>
+      </span>
+    </p>
   );
 }
 
 function UserBubble({ text }: { text: string }): ReactNode {
   return (
     <div className="flex justify-end">
-      <p className="max-w-[80%] whitespace-pre-wrap rounded-lg bg-blue-700 px-4 py-2 text-sm text-white">{text}</p>
+      <p className="max-w-[80%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-indigo-600 px-4 py-2.5 text-[15px] text-white shadow-sm">
+        {text}
+      </p>
     </div>
   );
 }
@@ -423,52 +554,60 @@ function AssistantMessage({
   onLabel: (label: string) => void;
 }): ReactNode {
   const flagged = message.segments?.filter((s) => s.supported === false).length ?? 0;
-  const tone =
-    message.status === "error"
-      ? "border-red-200 bg-red-50"
-      : message.status === "refused"
-        ? "border-amber-200 bg-amber-50"
-        : "border-slate-200 bg-white";
+  const cited = message.sources.filter((s) => s.cited).length;
   return (
     <article
-      className={`rounded-lg border p-4 text-sm shadow-sm ${tone} ${selected ? "ring-2 ring-blue-200" : ""}`}
+      className="flex gap-3"
       aria-label={message.status === "complete" ? "Answer" : message.status === "refused" ? "Refusal" : "Error"}
     >
-      {message.searchQuery && message.searchQuery !== question && (
-        <p className="mb-2 text-xs text-slate-500">Searched for: {message.searchQuery}</p>
-      )}
-      {message.status === "complete" && message.segments ? (
-        <CheckedAnswer segments={message.segments} onLabel={onLabel} />
-      ) : message.status === "error" ? (
-        <p role="alert" className="text-red-800">
-          {message.content}
-        </p>
-      ) : (
-        <p className="text-amber-900">{message.content}</p>
-      )}
-      <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-slate-500">
-        {message.status === "complete" && flagged > 0 && (
-          <span className="text-amber-800">
-            {flagged} {flagged === 1 ? "part is" : "parts are"} not supported by your documents (marked)
-          </span>
+      <Avatar />
+      <div className="min-w-0 flex-1 pt-1">
+        {message.searchQuery && message.searchQuery !== question && <SearchedFor query={message.searchQuery} />}
+        {message.status === "complete" && message.segments ? (
+          <div className="text-[15px] leading-7 text-slate-800">
+            <CheckedAnswer segments={message.segments} onLabel={onLabel} />
+          </div>
+        ) : message.status === "error" ? (
+          <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+            {message.content}
+          </p>
+        ) : (
+          <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            <p className="mb-0.5 font-medium">No answer from your documents</p>
+            <p>{message.content}</p>
+          </div>
         )}
-        {message.sources.length > 0 && (
-          <button
-            type="button"
-            onClick={onSelect}
-            className="text-blue-700 underline focus-visible:outline-2 focus-visible:outline-blue-700"
-          >
-            {selected ? "Sources shown" : `Show ${message.sources.length} sources`}
-          </button>
-        )}
+        <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+          {message.status === "complete" && (
+            <span
+              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 ${flagged === 0 ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-800"}`}
+            >
+              <span aria-hidden>{flagged === 0 ? "✓" : "!"}</span>
+              {flagged === 0
+                ? "Every sentence matched to its source"
+                : `${flagged} ${flagged === 1 ? "part" : "parts"} couldn't be matched to your documents (dotted underline)`}
+            </span>
+          )}
+          {message.sources.length > 0 && (
+            <button
+              type="button"
+              onClick={onSelect}
+              aria-pressed={selected}
+              className={`rounded-full border px-2 py-0.5 ${selected ? "border-indigo-300 bg-indigo-50 text-indigo-800" : "border-slate-200 text-slate-600 hover:bg-slate-50"} ${FOCUS}`}
+            >
+              {cited > 0 ? `${cited} cited · ` : ""}
+              {message.sources.length} {message.sources.length === 1 ? "passage" : "passages"} searched
+            </button>
+          )}
+        </div>
       </div>
     </article>
   );
 }
 
-/** A sentence or cell with its [S#] labels turned into buttons that open the source. */
+/** A sentence or cell with its [S#] labels turned into small buttons that open the source. */
 function WithLabels({ text, onLabel }: { text: string; onLabel: (label: string) => void }): ReactNode {
-  const parts = text.split(/(\[S\d+\])/g);
+  const parts = text.replace(/\s+(\[S\d+\])/g, "$1").split(/(\[S\d+\])/g);
   return (
     <>
       {parts.map((part, i) => {
@@ -481,9 +620,9 @@ function WithLabels({ text, onLabel }: { text: string; onLabel: (label: string) 
             type="button"
             onClick={() => onLabel(label)}
             aria-label={`Show source ${label}`}
-            className="mx-0.5 rounded bg-blue-50 px-1 text-xs font-medium text-blue-800 hover:bg-blue-100 focus-visible:outline-2 focus-visible:outline-blue-700"
+            className={`relative -top-1.5 mx-0.5 rounded px-1 text-[10px] leading-4 font-semibold text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-50 ${FOCUS}`}
           >
-            {label}
+            {label.slice(1)}
           </button>
         );
       })}
@@ -494,13 +633,13 @@ function WithLabels({ text, onLabel }: { text: string; onLabel: (label: string) 
 function Unit({ segment, onLabel }: { segment: Segment; onLabel: (label: string) => void }): ReactNode {
   if (segment.supported === false) {
     return (
-      <mark
-        className="rounded bg-amber-100 text-slate-900 underline decoration-amber-500 decoration-dotted"
-        title={`Not supported by your documents: ${segment.reasons.join("; ")}`}
+      <span
+        className="underline decoration-amber-500 decoration-dotted decoration-2 underline-offset-4"
+        title={`Couldn't be matched to your documents: ${segment.reasons.join("; ")}`}
       >
         <WithLabels text={segment.text} onLabel={onLabel} />
-        <span className="ml-1 text-xs font-medium text-amber-800">[not supported by your documents]</span>
-      </mark>
+        <span className="sr-only"> (not supported by your documents: {segment.reasons.join("; ")})</span>
+      </span>
     );
   }
   return <WithLabels text={segment.text} onLabel={onLabel} />;
@@ -520,12 +659,12 @@ function CheckedAnswer({ segments, onLabel }: { segments: Segment[]; onLabel: (l
   const blocks = new Map<number, Segment[]>();
   for (const s of segments) blocks.set(s.blockIndex, [...(blocks.get(s.blockIndex) ?? []), s]);
   return (
-    <div className="space-y-2 text-slate-800">
+    <div className="space-y-3">
       {[...blocks.entries()].map(([index, units]) => {
         const kind = units[0]?.block;
         if (kind === "heading") {
           return (
-            <p key={index} className="font-semibold">
+            <p key={index} className="pt-1 font-semibold text-slate-900">
               <InlineMarkdown>{(units[0]?.text ?? "").replace(/^#+\s*/, "")}</InlineMarkdown>
             </p>
           );
@@ -533,16 +672,16 @@ function CheckedAnswer({ segments, onLabel }: { segments: Segment[]; onLabel: (l
         if (kind === "list") {
           const ordered = /^\s*\d/.test(units[0]?.text ?? "");
           const items = units.map((u, i) => (
-            <li key={i}>
+            <li key={i} className="pl-1">
               <Unit segment={{ ...u, text: u.text.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, "") }} onLabel={onLabel} />
             </li>
           ));
           return ordered ? (
-            <ol key={index} className="list-decimal space-y-1 pl-5">
+            <ol key={index} className="list-decimal space-y-1 pl-6 marker:text-slate-400">
               {items}
             </ol>
           ) : (
-            <ul key={index} className="list-disc space-y-1 pl-5">
+            <ul key={index} className="list-disc space-y-1 pl-6 marker:text-slate-400">
               {items}
             </ul>
           );
@@ -550,28 +689,28 @@ function CheckedAnswer({ segments, onLabel }: { segments: Segment[]; onLabel: (l
         if (kind === "table") {
           const [head, ...rows] = units;
           return (
-            <div key={index} className="overflow-x-auto">
-              <table className="w-full border-collapse text-left text-xs">
+            <div key={index} className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+              <table className="w-full border-collapse text-left text-sm">
                 {head && (
-                  <thead>
+                  <thead className="bg-slate-50">
                     <tr>
                       {cells(head.text).map((c, i) => (
-                        <th key={i} scope="col" className="border border-slate-200 bg-slate-50 px-2 py-1 font-medium">
+                        <th key={i} scope="col" className="border-b border-slate-200 px-3 py-2 font-medium">
                           <InlineMarkdown>{c}</InlineMarkdown>
                         </th>
                       ))}
                     </tr>
                   </thead>
                 )}
-                <tbody>
+                <tbody className="divide-y divide-slate-100">
                   {rows.map((r, i) => (
                     <tr
                       key={i}
-                      className={r.supported === false ? "bg-amber-100" : ""}
-                      title={r.supported === false ? "Not supported by your documents" : undefined}
+                      className={r.supported === false ? "bg-amber-50" : ""}
+                      title={r.supported === false ? "Couldn't be matched to your documents" : undefined}
                     >
                       {cells(r.text).map((c, j) => (
-                        <td key={j} className="border border-slate-200 px-2 py-1">
+                        <td key={j} className="px-3 py-2">
                           <WithLabels text={c} onLabel={onLabel} />
                         </td>
                       ))}
@@ -597,33 +736,87 @@ function CheckedAnswer({ segments, onLabel }: { segments: Segment[]; onLabel: (l
   );
 }
 
-function SourcesPanel({ message, highlight }: { message: Message | null; highlight: string | null }): ReactNode {
+function SourcesPanel({
+  message,
+  highlight,
+  open,
+  onClose,
+}: {
+  message: Message | null;
+  highlight: string | null;
+  open: boolean;
+  onClose: () => void;
+}): ReactNode {
   const refs = useRef(new Map<string, HTMLLIElement>());
-  useEffect(() => {
-    if (highlight) refs.current.get(highlight)?.scrollIntoView({ block: "nearest" });
-  }, [highlight, message?.id]);
+  const [showOthers, setShowOthers] = useState(false);
+  const cited = message?.sources.filter((s) => s.cited) ?? [];
+  const others = message?.sources.filter((s) => !s.cited) ?? [];
+  const othersVisible = showOthers || cited.length === 0 || others.some((s) => s.label === highlight);
 
-  const sources = message ? [...message.sources].sort((a, b) => Number(b.cited) - Number(a.cited)) : [];
+  useEffect(() => {
+    if (highlight) refs.current.get(highlight)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [highlight, message?.id, othersVisible]);
+
+  const card = (s: Source): ReactNode => (
+    <SourceCard
+      key={s.label}
+      source={s}
+      highlighted={s.label === highlight}
+      refCallback={(el) => {
+        if (el) refs.current.set(s.label, el);
+        else refs.current.delete(s.label);
+      }}
+    />
+  );
+
   return (
-    <aside aria-label="Sources" className="hidden w-96 shrink-0 overflow-y-auto border-l border-slate-200 bg-white p-4 lg:block">
-      <h2 className="mb-3 text-sm font-semibold">Sources</h2>
-      {sources.length === 0 ? (
-        <p className="text-sm text-slate-500">Select an answer to see the passages it was given.</p>
-      ) : (
-        <ul className="space-y-3">
-          {sources.map((s) => (
-            <SourceCard
-              key={s.label}
-              source={s}
-              highlighted={s.label === highlight}
-              refCallback={(el) => {
-                if (el) refs.current.set(s.label, el);
-                else refs.current.delete(s.label);
-              }}
-            />
-          ))}
-        </ul>
-      )}
+    <aside
+      aria-label="Sources"
+      className={`${open ? "fixed inset-y-0 right-0 z-20 flex max-w-md shadow-xl" : "hidden"} min-h-0 w-[26rem] shrink-0 flex-col border-l border-slate-200 bg-white lg:static lg:z-auto lg:flex lg:max-w-none lg:shadow-none`}
+    >
+      <div className="flex h-10 shrink-0 items-center justify-between border-b border-slate-200 px-4">
+        <h2 className="text-sm font-semibold">Sources</h2>
+        <button
+          type="button"
+          onClick={onClose}
+          className={`rounded px-2 text-sm text-slate-500 hover:bg-slate-100 lg:hidden ${FOCUS}`}
+        >
+          Close
+        </button>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto p-4">
+        {!message || message.sources.length === 0 ? (
+          <p className="text-sm text-slate-500">Select an answer to see the passages it was given.</p>
+        ) : (
+          <>
+            {cited.length > 0 && (
+              <>
+                <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-slate-400">Cited in the answer</h3>
+                <ul className="mb-5 space-y-3">{cited.map(card)}</ul>
+              </>
+            )}
+            {others.length > 0 && (
+              <>
+                {cited.length > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => setShowOthers(!othersVisible)}
+                    aria-expanded={othersVisible}
+                    className={`mb-2 flex w-full items-center justify-between text-xs font-medium uppercase tracking-wide text-slate-400 hover:text-slate-600 ${FOCUS}`}
+                  >
+                    Also searched, not cited ({others.length})<span aria-hidden>{othersVisible ? "−" : "+"}</span>
+                  </button>
+                ) : (
+                  <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-slate-400">
+                    Closest passages found
+                  </h3>
+                )}
+                {othersVisible && <ul className="space-y-3">{others.map(card)}</ul>}
+              </>
+            )}
+          </>
+        )}
+      </div>
     </aside>
   );
 }
@@ -637,30 +830,49 @@ function SourceCard({
   highlighted: boolean;
   refCallback: (el: HTMLLIElement | null) => void;
 }): ReactNode {
+  const [expanded, setExpanded] = useState(false);
+  const long = source.content.length > 500;
   return (
     <li
       ref={refCallback}
-      className={`rounded-md border p-3 text-xs ${highlighted ? "border-blue-400 ring-2 ring-blue-200" : "border-slate-200"}`}
+      className={`rounded-lg border bg-white text-xs ${highlighted ? "border-indigo-400 ring-2 ring-indigo-100" : "border-slate-200"}`}
     >
-      <div className="mb-1 flex items-center justify-between gap-2">
-        <span className="font-medium text-slate-800">
-          [{source.label}] {source.documentTitle}
-        </span>
-        {source.cited && <span className="rounded bg-green-50 px-1.5 text-green-800">cited</span>}
-      </div>
-      <p className="mb-2 text-slate-500">
-        Version {source.versionNo} · page {source.pageNo} · {source.kind === "table" ? "table" : "text"} · similarity{" "}
-        {source.similarity.toFixed(2)}
-      </p>
-      {source.deleted ? (
-        <p className="text-slate-500">Source deleted.</p>
-      ) : source.kind === "table" ? (
-        <div className="text-slate-800">
-          <Markdown>{source.content}</Markdown>
+      <div className="flex items-start gap-2 border-b border-slate-100 px-3 py-2">
+        <span className="mt-0.5 rounded bg-indigo-50 px-1.5 font-semibold text-indigo-700">{source.label.slice(1)}</span>
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-medium text-slate-800">{source.documentTitle}</p>
+          <p className="text-slate-500">
+            Version {source.versionNo} · page {source.pageNo} · {source.kind === "table" ? "table" : "text"} · match{" "}
+            {source.similarity.toFixed(2)}
+          </p>
         </div>
-      ) : (
-        <p className="max-h-48 overflow-y-auto whitespace-pre-wrap text-slate-800">{source.content}</p>
-      )}
+      </div>
+      <div className="px-3 py-2">
+        {source.deleted ? (
+          <p className="text-slate-500">Source deleted.</p>
+        ) : (
+          <div className={`relative text-slate-700 ${long && !expanded ? "max-h-40 overflow-hidden" : ""}`}>
+            {source.kind === "table" ? (
+              <Markdown>{source.content}</Markdown>
+            ) : (
+              <p className="whitespace-pre-wrap leading-5">{source.content}</p>
+            )}
+            {long && !expanded && (
+              <div aria-hidden className="absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-white" />
+            )}
+          </div>
+        )}
+        {long && !source.deleted && (
+          <button
+            type="button"
+            onClick={() => setExpanded(!expanded)}
+            aria-expanded={expanded}
+            className={`mt-1 text-indigo-700 hover:underline ${FOCUS}`}
+          >
+            {expanded ? "Show less" : "Show the whole passage"}
+          </button>
+        )}
+      </div>
     </li>
   );
 }

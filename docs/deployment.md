@@ -72,11 +72,11 @@ Everything is read from env and validated with zod at startup (`apps/api/src/con
 | `SESSION_SECRET` | 32+ random characters | Signs session cookies. Compose has a local-only default; hosted deploys must set their own. |
 | `COOKIE_SECURE` | `true` | Defaults to `true` when `NODE_ENV=production`. Compose sets `false` because it serves plain http on localhost. |
 | `SESSION_TTL_DAYS` | `30` | |
-| `LLM_PROVIDER` / `LLM_MODEL` | `anthropic` / `claude-opus-5-5` | Or `openai`, `gemini`. See [model-providers.md](model-providers.md). |
-| `VISION_PROVIDER` / `VISION_MODEL` | Defaults to the `LLM_*` values | Used only for table and scan transcription. `VISION_MODEL` is required when the vision provider differs from the chat one. |
-| `EMBEDDING_PROVIDER` / `EMBEDDING_MODEL` / `EMBEDDING_DIMS` | `openai` / `text-embedding-3-small` / `1536` | |
+| `CHAT_PROVIDER` / `CHAT_MODEL` | `anthropic` / that provider's default | Or `openai`, `gemini`. With only `GEMINI_API_KEY` set, defaults to `gemini`. `LLM_PROVIDER` / `LLM_MODEL` are accepted as older names. See [model-providers.md](model-providers.md). |
+| `VISION_PROVIDER` / `VISION_MODEL` | The chat provider and model | Used only for table and scan transcription. A different provider gets its own default model. |
+| `EMBEDDING_PROVIDER` / `EMBEDDING_MODEL` / `EMBEDDING_DIMS` | `openai` / that provider's default / `1536` | Or `gemini` (`gemini-embedding-2`). Independent of the chat provider. |
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` | | Only the ones for the providers in use |
-| `SIMILARITY_CUTOFF` | `0.2` | Gate 1's raw cosine cutoff, chosen from the eval sweep ([evals.md](evals.md)). Re-run the sweep after changing `EMBEDDING_MODEL` |
+| `SIMILARITY_CUTOFF` | Per embedding model (`0.2` for `text-embedding-3-small`) | Gate 1's raw cosine cutoff, chosen from the eval sweep ([evals.md](evals.md)). Required for an embedding model without a default |
 | `PORT` | `8080` | |
 | `LOG_LEVEL` | `info` | pino level |
 | `STATIC_DIR` | `/app/public` | Folder of the static web build; set in the Docker image |

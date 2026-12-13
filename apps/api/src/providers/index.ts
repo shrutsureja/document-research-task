@@ -1,5 +1,6 @@
 import type { Config, ProviderName } from "../config";
 import { AnthropicChatProvider } from "./anthropic";
+import { GeminiChatProvider, GeminiEmbeddingProvider } from "./gemini";
 import { OpenAIChatProvider, OpenAIEmbeddingProvider } from "./openai";
 import { ProviderError, type ChatProvider, type EmbeddingProvider, type Msg } from "./types";
 
@@ -12,7 +13,7 @@ export interface Providers {
 }
 
 function missingKey(provider: ProviderName): ProviderError {
-  const envVar = provider === "anthropic" ? "ANTHROPIC_API_KEY" : "OPENAI_API_KEY";
+  const envVar = `${provider.toUpperCase()}_API_KEY`;
   return new ProviderError("not_configured", provider, `${envVar} is not set, so ${provider} can't be used.`);
 }
 
@@ -43,23 +44,27 @@ class UnconfiguredEmbedding implements EmbeddingProvider {
 }
 
 function chatFor(config: Config, provider: ProviderName, model: string): ChatProvider {
-  if (provider === "anthropic") {
-    const key = config.keys.anthropic;
-    return key ? AnthropicChatProvider.fromKey(key, model) : new UnconfiguredChat(provider, model);
-  }
-  const key = config.keys.openai;
-  return key ? OpenAIChatProvider.fromKey(key, model) : new UnconfiguredChat(provider, model);
+  const key = config.keys[provider];
+  if (!key) return new UnconfiguredChat(provider, model);
+  if (provider === "anthropic") return AnthropicChatProvider.fromKey(key, model);
+  if (provider === "gemini") return GeminiChatProvider.fromKey(key, model);
+  return OpenAIChatProvider.fromKey(key, model);
+}
+
+function embeddingFor(config: Config): EmbeddingProvider {
+  const { provider, model, dims } = config.embedding;
+  const key = config.keys[provider];
+  if (!key) return new UnconfiguredEmbedding(provider, model, dims);
+  return provider === "gemini"
+    ? GeminiEmbeddingProvider.fromKey(key, model, dims)
+    : OpenAIEmbeddingProvider.fromKey(key, model, dims);
 }
 
 export function createProviders(config: Config): Providers {
-  const { model, dims } = config.embedding;
-  const key = config.keys.openai;
   return {
     chat: chatFor(config, config.llm.provider, config.llm.model),
     vision: chatFor(config, config.vision.provider, config.vision.model),
-    embedding: key
-      ? OpenAIEmbeddingProvider.fromKey(key, model, dims)
-      : new UnconfiguredEmbedding(config.embedding.provider, model, dims),
+    embedding: embeddingFor(config),
   };
 }
 

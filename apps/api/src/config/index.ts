@@ -4,8 +4,31 @@ import { z } from "zod";
  * All environment variables, validated once at startup. Nothing else reads process.env.
  * See docs/deployment.md for what each one does.
  */
-const providerName = z.enum(["anthropic", "openai"]);
+const providerName = z.enum(["anthropic", "openai", "gemini"]);
 export type ProviderName = z.infer<typeof providerName>;
+const embeddingProviderName = z.enum(["openai", "gemini"]);
+export type EmbeddingProviderName = z.infer<typeof embeddingProviderName>;
+
+/** The chat model used when CHAT_MODEL isn't set: the one each provider was evaluated with. */
+export const DEFAULT_CHAT_MODEL: Record<ProviderName, string> = {
+  anthropic: "claude-opus-5-5",
+  openai: "gpt-6.3-astra",
+  gemini: "gemini-3.5-flash-lite",
+};
+
+export const DEFAULT_EMBEDDING_MODEL: Record<EmbeddingProviderName, string> = {
+  openai: "text-embedding-3-small",
+  gemini: "gemini-embedding-2",
+};
+
+/**
+ * Gate 1 cutoffs chosen from `pnpm eval --sweep` per embedding model (docs/evals.md):
+ * similarities spread differently for each model, so one number doesn't fit all.
+ * A model not listed here needs SIMILARITY_CUTOFF set explicitly.
+ */
+export const SIMILARITY_CUTOFFS: Record<string, number> = {
+  "text-embedding-3-small": 0.2,
+};
 
 const optionalString = z
   .string()
@@ -26,22 +49,26 @@ const envSchema = z.object({
   /** Directory of the static Next.js export. Express serves it when set. */
   STATIC_DIR: optionalString,
 
-  LLM_PROVIDER: providerName.default("anthropic"),
-  LLM_MODEL: z.string().min(1).default("claude-opus-5-5"),
+  /** Chat model provider. LLM_PROVIDER / LLM_MODEL are older names for the same settings. */
+  CHAT_PROVIDER: providerName.optional(),
+  CHAT_MODEL: optionalString,
+  LLM_PROVIDER: providerName.optional(),
+  LLM_MODEL: optionalString,
   VISION_PROVIDER: providerName.optional(),
   VISION_MODEL: optionalString,
-  EMBEDDING_PROVIDER: z.enum(["openai"]).default("openai"),
-  EMBEDDING_MODEL: z.string().min(1).default("text-embedding-3-small"),
+  EMBEDDING_PROVIDER: embeddingProviderName.optional(),
+  EMBEDDING_MODEL: optionalString,
   EMBEDDING_DIMS: z.coerce.number().int().min(1).max(4000).default(1536),
 
   /**
    * Gate 1: the lowest raw cosine similarity a question's best match may have before the
-   * app refuses without calling the model. Provisional until `pnpm eval --sweep` sets it.
+   * app refuses without calling the model. Defaults per embedding model (SIMILARITY_CUTOFFS).
    */
-  SIMILARITY_CUTOFF: z.coerce.number().min(0).max(1).default(0.2),
+  SIMILARITY_CUTOFF: z.coerce.number().min(0).max(1).optional(),
 
   ANTHROPIC_API_KEY: optionalString,
   OPENAI_API_KEY: optionalString,
+  GEMINI_API_KEY: optionalString,
 });
 
 export interface Config {
@@ -55,9 +82,9 @@ export interface Config {
   staticDir: string | undefined;
   llm: { provider: ProviderName; model: string };
   vision: { provider: ProviderName; model: string };
-  embedding: { provider: "openai"; model: string; dims: number };
+  embedding: { provider: EmbeddingProviderName; model: string; dims: number };
   answer: { similarityCutoff: number };
-  keys: { anthropic: string | undefined; openai: string | undefined };
+  keys: Record<ProviderName, string | undefined>;
 }
 
 export class ConfigError extends Error {
@@ -67,6 +94,22 @@ export class ConfigError extends Error {
   }
 }
 
+/** Which vendor a model id obviously belongs to, from its name; undefined when unsure. */
+function vendorOf(model: string): ProviderName | undefined {
+  if (model.startsWith("claude-")) return "anthropic";
+  if (model.startsWith("gemini-")) return "gemini";
+  if (/^(gpt-|o\d|text-embedding-)/.test(model)) return "openai";
+  return undefined;
+}
+
+/** A clear startup error for e.g. a Claude model id with a Gemini provider. */
+function vendorMismatch(name: string, model: string, provider: ProviderName): string | undefined {
+  const vendor = vendorOf(model);
+  return vendor === undefined || vendor === provider
+    ? undefined
+    : `${name}: "${model}" is an ${vendor} model, but its provider is ${provider}. Set ${name} to a ${provider} model, or unset it for the default.`;
+}
+
 /** Parses an environment. Pure, so tests can pass their own. */
 export function loadConfig(env: Record<string, string | undefined>): Config {
   const parsed = envSchema.safeParse(env);
@@ -74,9 +117,32 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
     throw new ConfigError(parsed.error.issues.map((i) => `${i.path.join(".") || "env"}: ${i.message}`));
   }
   const e = parsed.data;
-  const visionProvider = e.VISION_PROVIDER ?? e.LLM_PROVIDER;
-  if (visionProvider !== e.LLM_PROVIDER && e.VISION_MODEL === undefined) {
-    throw new ConfigError(["VISION_MODEL: required when VISION_PROVIDER differs from LLM_PROVIDER"]);
+  const keys: Record<ProviderName, string | undefined> = {
+    anthropic: e.ANTHROPIC_API_KEY,
+    openai: e.OPENAI_API_KEY,
+    gemini: e.GEMINI_API_KEY,
+  };
+  // With only a Gemini key, Gemini is the default for everything (the free-key path).
+  const onlyGemini = keys.gemini !== undefined && keys.anthropic === undefined && keys.openai === undefined;
+  const chatProvider = e.CHAT_PROVIDER ?? e.LLM_PROVIDER ?? (onlyGemini ? "gemini" : "anthropic");
+  // The older LLM_MODEL belongs to LLM_PROVIDER: it doesn't carry over to another CHAT_PROVIDER.
+  const legacyModel = e.CHAT_PROVIDER === undefined || e.CHAT_PROVIDER === e.LLM_PROVIDER ? e.LLM_MODEL : undefined;
+  const chatModel = e.CHAT_MODEL ?? legacyModel ?? DEFAULT_CHAT_MODEL[chatProvider];
+  const visionProvider = e.VISION_PROVIDER ?? chatProvider;
+  const visionModel = e.VISION_MODEL ?? (visionProvider === chatProvider ? chatModel : DEFAULT_CHAT_MODEL[visionProvider]);
+  const embeddingProvider = e.EMBEDDING_PROVIDER ?? (onlyGemini ? "gemini" : "openai");
+  const embeddingModel = e.EMBEDDING_MODEL ?? DEFAULT_EMBEDDING_MODEL[embeddingProvider];
+  const mismatches = [
+    vendorMismatch("CHAT_MODEL", chatModel, chatProvider),
+    vendorMismatch("VISION_MODEL", visionModel, visionProvider),
+    vendorMismatch("EMBEDDING_MODEL", embeddingModel, embeddingProvider),
+  ].filter((m): m is string => m !== undefined);
+  if (mismatches.length > 0) throw new ConfigError(mismatches);
+  const cutoff = e.SIMILARITY_CUTOFF ?? SIMILARITY_CUTOFFS[embeddingModel];
+  if (cutoff === undefined) {
+    throw new ConfigError([
+      `SIMILARITY_CUTOFF: required for EMBEDDING_MODEL=${embeddingModel}, which has no evaluated cutoff. Run \`pnpm eval --sweep\` to choose one (docs/evals.md).`,
+    ]);
   }
   return {
     nodeEnv: e.NODE_ENV,
@@ -87,14 +153,11 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
     cookieSecure: e.COOKIE_SECURE ?? e.NODE_ENV === "production",
     sessionTtlDays: e.SESSION_TTL_DAYS,
     staticDir: e.STATIC_DIR,
-    llm: { provider: e.LLM_PROVIDER, model: e.LLM_MODEL },
-    vision: {
-      provider: visionProvider,
-      model: e.VISION_MODEL ?? e.LLM_MODEL,
-    },
-    embedding: { provider: e.EMBEDDING_PROVIDER, model: e.EMBEDDING_MODEL, dims: e.EMBEDDING_DIMS },
-    answer: { similarityCutoff: e.SIMILARITY_CUTOFF },
-    keys: { anthropic: e.ANTHROPIC_API_KEY, openai: e.OPENAI_API_KEY },
+    llm: { provider: chatProvider, model: chatModel },
+    vision: { provider: visionProvider, model: visionModel },
+    embedding: { provider: embeddingProvider, model: embeddingModel, dims: e.EMBEDDING_DIMS },
+    answer: { similarityCutoff: cutoff },
+    keys,
   };
 }
 

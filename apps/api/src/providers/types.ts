@@ -21,8 +21,14 @@ export interface EmbeddingProvider {
   readonly name: string;
   readonly model: string;
   readonly dims: number;
-  embed(texts: string[]): Promise<number[][]>;
+  /**
+   * One vector per text, in order. `purpose` lets a model that embeds queries and documents
+   * differently (Gemini) do so; others ignore it. Defaults to "document".
+   */
+  embed(texts: string[], purpose?: EmbedPurpose): Promise<number[][]>;
 }
+
+export type EmbedPurpose = "document" | "query";
 
 export type ProviderErrorCode = "not_configured" | "refused" | "truncated" | "upstream";
 

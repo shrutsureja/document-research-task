@@ -25,7 +25,7 @@ export async function retrieve(
   embedding: EmbeddingProvider,
 ): Promise<Retrieval> {
   const unique = [...new Set(queries.map((q) => q.trim()).filter((q) => q !== ""))];
-  const vectors = await embedding.embed(unique);
+  const vectors = await embedding.embed(unique, "query");
   if (vectors.length !== unique.length) {
     throw new ProviderError("upstream", embedding.name, "The embedding provider returned the wrong number of vectors.");
   }

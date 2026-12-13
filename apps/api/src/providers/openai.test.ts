@@ -72,6 +72,18 @@ describe("OpenAIChatProvider", () => {
     expect((err as ProviderError).code).toBe("upstream");
   });
 
+  it.each([
+    [429, /rate limit or quota exceeded \(429\)/],
+    [401, /rejected the API key \(401\)\. Check OPENAI_API_KEY/],
+  ])("status %i gets a readable message", async (status, message) => {
+    const { client } = mockResponses(new OpenAI.APIError(status, undefined, "raw vendor text", new Headers()));
+    const err: unknown = await collect(new OpenAIChatProvider(client, "m").streamAnswer(input)).catch(
+      (e: unknown) => e,
+    );
+    expect(err).toMatchObject({ code: "upstream", message: expect.stringMatching(message) as unknown });
+    expect((err as Error).message).not.toContain("raw vendor text");
+  });
+
   it("transcribePage sends a data-URL image and returns output_text", async () => {
     const { client, calls } = mockResponses({ status: "completed", output: [], output_text: " | a |\n" });
     const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0]);

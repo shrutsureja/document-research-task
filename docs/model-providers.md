@@ -24,6 +24,8 @@ interface EmbeddingProvider {
 
 Every failure is a `ProviderError` with a code: `not_configured` (no key), `refused` (the model declined), `truncated` (hit the token limit), `upstream` (API or network error). A refusal or a truncated reply is never passed on as an answer.
 
+Error messages are safe to show users: they never contain the key or the vendor's raw error text. `upstreamMessage` in `types.ts` turns 401/403 into "rejected the API key… check `<KEY_VAR>`" and 429 into "rate limit or quota exceeded… check the account's usage and billing". Upload failures show these messages on the document.
+
 ## Adapters
 
 | Provider | Chat | Vision | Embeddings | Status |
@@ -38,6 +40,7 @@ Each adapter is one file in `apps/api/src/providers/` and uses that vendor's off
 - **OpenAI** (`openai.ts`, `openai`): the Responses API with `stream: true`, streaming `response.output_text.delta`; refusal, incomplete and failed events become errors. Requests set `store: false` so OpenAI doesn't keep them as stored responses. Embeddings go in batches of 256, are re-ordered by index, and their dimension is checked against `EMBEDDING_DIMS`.
 - **Missing key:** the provider is replaced by a stub whose every call throws `ProviderError("not_configured")`, so the app can start and show a clear error (see [deployment.md](deployment.md)).
 - **Tests** (`*.test.ts` next to each adapter) use mocked SDK clients and check the exact request sent, text streaming, and the error mapping. No test calls a real API.
+- **Manual real-call checks** (they need keys in `.env` and cost a few cents): `pnpm --filter @app/api smoke:chat` streams one short reply from the chat model and prints the model, time to first token and total time; `pnpm --filter @app/api layer2:check merged-header wrapped-cells` runs layer 2 on fixtures. Results are recorded in [table-extraction.md](table-extraction.md). On 2026-12-13, `claude-opus-5-5` streamed its first token in 640 ms (773 ms total).
 
 ## Rules
 

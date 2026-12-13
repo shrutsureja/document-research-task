@@ -2,6 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import {
   imageMediaType,
   pageTextBlock,
+  upstreamMessage,
   ProviderError,
   TRANSCRIBE_MAX_TOKENS,
   TRANSCRIBE_SYSTEM,
@@ -93,9 +94,7 @@ function checkStop(stopReason: string | null): void {
 function toProviderError(err: unknown): ProviderError {
   if (err instanceof ProviderError) return err;
   if (err instanceof Anthropic.APIError) {
-    return new ProviderError("upstream", NAME, `Anthropic API error${err.status ? ` (${err.status})` : ""}.`, {
-      cause: err,
-    });
+    return new ProviderError("upstream", NAME, upstreamMessage("Anthropic", "ANTHROPIC_API_KEY", err.status), { cause: err });
   }
   return new ProviderError("upstream", NAME, "Anthropic request failed.", { cause: err });
 }

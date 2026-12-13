@@ -9,6 +9,7 @@ import {
   type DocumentResponse,
   type DocumentSummary,
   type PageList,
+  type PageView,
 } from "@app/shared";
 import { currentUser, requireUser } from "../auth/middleware";
 import {
@@ -16,8 +17,11 @@ import {
   getDocumentWithStatus,
   listDocumentsWithStatus,
   listPageSummaries,
+  getVersionFile,
+  getVersionPage,
   type DocumentWithStatus, addVersion, VersionInProgressError } from "../data/versions";
 import { HttpError, notFound } from "../http/errors";
+import { renderPagePng } from "../ingest/render-page";
 import { MAX_UPLOAD_BYTES, MIME_TYPES, sniffFileKind, UnsupportedFileError } from "../ingest/filetype";
 
 /**
@@ -25,6 +29,11 @@ import { MAX_UPLOAD_BYTES, MIME_TYPES, sniffFileKind, UnsupportedFileError } fro
  * Another user's document id is a plain 404.
  */
 const idParam = z.object({ id: z.uuid() });
+const pageParams = z.object({
+  id: z.uuid(),
+  versionNo: z.coerce.number().int().min(1).max(100_000),
+  pageNo: z.coerce.number().int().min(1).max(100_000),
+});
 
 function toSummary(d: DocumentWithStatus): DocumentSummary {
   return {
@@ -129,6 +138,43 @@ export function documentsRouter(onUploaded: () => void): Router {
     const pages = versionId ? await listPageSummaries(user.id, versionId) : [];
     const body: PageList = { versionId, pages };
     res.json(body);
+  });
+
+  /** One page of a ready version, for the page viewer. */
+  router.get("/:id/versions/:versionNo/pages/:pageNo", async (req, res) => {
+    const user = currentUser(res);
+    const parsed = pageParams.safeParse(req.params);
+    if (!parsed.success) throw notFound();
+    const page = await getVersionPage(user.id, parsed.data.id, parsed.data.versionNo, parsed.data.pageNo);
+    if (!page) throw notFound();
+    const hasImage = page.mimeType === "application/pdf";
+    const body: PageView = {
+      documentId: page.documentId,
+      documentTitle: page.documentTitle,
+      versionNo: page.versionNo,
+      current: page.current,
+      pageNo: parsed.data.pageNo,
+      pageCount: page.pageCount,
+      hasImage,
+      text: hasImage ? null : page.pageText,
+    };
+    res.set("Cache-Control", "private, no-store").json(body);
+  });
+
+  /**
+   * The page rendered to PNG from the stored PDF, on request. A version's bytes never
+   * change, so the browser may keep it briefly; it's private to this user.
+   */
+  router.get("/:id/versions/:versionNo/pages/:pageNo/image", async (req, res) => {
+    const user = currentUser(res);
+    const parsed = pageParams.safeParse(req.params);
+    if (!parsed.success) throw notFound();
+    const page = await getVersionPage(user.id, parsed.data.id, parsed.data.versionNo, parsed.data.pageNo);
+    if (!page || page.mimeType !== "application/pdf") throw notFound();
+    const file = await getVersionFile(user.id, page.versionId);
+    if (!file) throw notFound();
+    const png = await renderPagePng(file.bytes, parsed.data.pageNo);
+    res.set("Cache-Control", "private, max-age=300").type("image/png").send(png);
   });
 
   /**

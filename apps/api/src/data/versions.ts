@@ -402,3 +402,39 @@ export async function listPageSummaries(userId: string, versionId: string): Prom
   );
   return rows;
 }
+
+export interface VersionPage {
+  documentId: string;
+  documentTitle: string;
+  versionId: string;
+  versionNo: number;
+  current: boolean;
+  mimeType: string;
+  pageCount: number;
+  pageText: string;
+}
+
+/**
+ * One page of a ready version of the user's document, found by version number. Undefined
+ * when the document, version or page isn't the user's or doesn't exist (a replaced version
+ * is deleted by the swap, so it isn't found either).
+ */
+export async function getVersionPage(
+  userId: string,
+  documentId: string,
+  versionNo: number,
+  pageNo: number,
+): Promise<VersionPage | undefined> {
+  const { rows } = await getPool().query<VersionPage>(
+    `SELECT d.id AS "documentId", d.title AS "documentTitle", v.id AS "versionId", v.version_no AS "versionNo",
+            d.current_version_id = v.id AS current, v.mime_type AS "mimeType",
+            (SELECT count(*)::int FROM pages c WHERE c.user_id = $1 AND c.version_id = v.id) AS "pageCount",
+            COALESCE(p.transcription, p.text) AS "pageText"
+       FROM documents d
+       JOIN document_versions v ON v.document_id = d.id AND v.user_id = d.user_id
+       JOIN pages p ON p.version_id = v.id AND p.user_id = v.user_id
+      WHERE d.user_id = $1 AND d.id = $2 AND v.version_no = $3 AND v.status = 'ready' AND p.page_no = $4`,
+    [userId, documentId, versionNo, pageNo],
+  );
+  return rows[0];
+}

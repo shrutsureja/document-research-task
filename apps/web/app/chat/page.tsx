@@ -14,10 +14,21 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
-import type { ChatSummary, DocumentSummary, Message, PublicUser, Segment, Source } from "@app/shared";
+import type { ChatSummary, DocumentSummary, Message, PageView, PublicUser, Segment, Source } from "@app/shared";
 import { AppHeader, FOCUS } from "@/components/AppHeader";
 import { InlineMarkdown, Markdown } from "@/components/Markdown";
-import { ApiRequestError, askQuestion, createChat, deleteChat, getChat, getMe, listChats, listDocuments } from "@/lib/api";
+import {
+  ApiRequestError,
+  askQuestion,
+  createChat,
+  deleteChat,
+  getChat,
+  getMe,
+  getPageView,
+  listChats,
+  listDocuments,
+  pageImageUrl,
+} from "@/lib/api";
 
 
 function errorText(err: unknown, fallback: string): string {
@@ -832,6 +843,7 @@ function SourcesPanel({
 }): ReactNode {
   const refs = useRef(new Map<string, HTMLLIElement>());
   const [showOthers, setShowOthers] = useState(false);
+  const [viewing, setViewing] = useState<Source | null>(null);
   const cited = message?.sources.filter((s) => s.cited) ?? [];
   const others = message?.sources.filter((s) => !s.cited) ?? [];
   const othersVisible = showOthers || cited.length === 0 || others.some((s) => s.label === highlight);
@@ -845,6 +857,7 @@ function SourcesPanel({
       key={s.label}
       source={s}
       highlighted={s.label === highlight}
+      onView={() => setViewing(s)}
       refCallback={(el) => {
         if (el) refs.current.set(s.label, el);
         else refs.current.delete(s.label);
@@ -853,6 +866,7 @@ function SourcesPanel({
   );
 
   return (
+    <>
     <aside
       aria-label="Sources"
       className={`${open ? "fixed inset-y-0 right-0 z-20 flex max-w-md shadow-xl" : "hidden"} min-h-0 w-[26rem] shrink-0 flex-col border-l border-slate-200 bg-white lg:static lg:z-auto lg:flex lg:max-w-none lg:shadow-none`}
@@ -901,16 +915,20 @@ function SourcesPanel({
         )}
       </div>
     </aside>
+    {viewing && <PageViewer source={viewing} onClose={() => setViewing(null)} />}
+    </>
   );
 }
 
 function SourceCard({
   source,
   highlighted,
+  onView,
   refCallback,
 }: {
   source: Source;
   highlighted: boolean;
+  onView: () => void;
   refCallback: (el: HTMLLIElement | null) => void;
 }): ReactNode {
   const [expanded, setExpanded] = useState(false);
@@ -952,17 +970,213 @@ function SourceCard({
             )}
           </div>
         )}
-        {long && !source.deleted && (
-          <button
-            type="button"
-            onClick={() => setExpanded(!expanded)}
-            aria-expanded={expanded}
-            className={`mt-1 text-indigo-700 hover:underline ${FOCUS}`}
-          >
-            {expanded ? "Show less" : "Show the whole passage"}
-          </button>
-        )}
+        <div className="mt-1 flex flex-wrap gap-x-4">
+          {long && !source.deleted && (
+            <button
+              type="button"
+              onClick={() => setExpanded(!expanded)}
+              aria-expanded={expanded}
+              className={`text-indigo-700 hover:underline ${FOCUS}`}
+            >
+              {expanded ? "Show less" : "Show the whole passage"}
+            </button>
+          )}
+          {!source.deleted && (
+            <button
+              type="button"
+              onClick={onView}
+              aria-haspopup="dialog"
+              className={`text-indigo-700 hover:underline ${FOCUS}`}
+            >
+              {source.replacedBy === undefined ? `View page ${source.pageNo}` : "View the page"}
+            </button>
+          )}
+        </div>
       </div>
     </li>
+  );
+}
+
+type PageState =
+  | { kind: "loading" }
+  | { kind: "ready"; page: PageView }
+  | { kind: "gone" }
+  | { kind: "error"; message: string };
+
+/**
+ * A modal over the page of a cited version. The chunk's position on the page isn't stored,
+ * so the cited passage is shown beside the page, not highlighted on it.
+ */
+function PageViewer({ source, onClose }: { source: Source; onClose: () => void }): ReactNode {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  const [pageNo, setPageNo] = useState(source.pageNo);
+  const [state, setState] = useState<PageState>({ kind: "loading" });
+  const [image, setImage] = useState<"loading" | "ready" | "error">("loading");
+  // A replaced version's pages were deleted with it, and a deleted document has none.
+  const unavailable = source.deleted === true || source.replacedBy !== undefined;
+
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+
+  useEffect(() => {
+    if (unavailable) return;
+    let live = true;
+    setState({ kind: "loading" });
+    setImage("loading");
+    getPageView(source.documentId, source.versionNo, pageNo)
+      .then((page) => {
+        if (live) setState({ kind: "ready", page });
+      })
+      .catch((err: unknown) => {
+        if (!live) return;
+        if (err instanceof ApiRequestError && err.status === 404) setState({ kind: "gone" });
+        else setState({ kind: "error", message: errorText(err, "Couldn't load the page.") });
+      });
+    return () => {
+      live = false;
+    };
+  }, [source.documentId, source.versionNo, pageNo, unavailable]);
+
+  const page = state.kind === "ready" ? state.page : null;
+  const onCited = pageNo === source.pageNo;
+  const navButton = `rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 ${FOCUS}`;
+
+  return (
+    <dialog
+      ref={dialog}
+      aria-labelledby={titleId}
+      onClose={onClose}
+      onClick={(e) => {
+        if (e.target === dialog.current) dialog.current.close();
+      }}
+      className="m-auto flex h-[min(92dvh,60rem)] w-[min(96vw,72rem)] max-w-none flex-col overflow-hidden rounded-xl bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-900/50 [&:not([open])]:hidden"
+    >
+      <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-slate-200 px-4 py-2.5">
+        <div className="min-w-0 flex-1">
+          <h2 id={titleId} className="truncate text-sm font-semibold">
+            {source.deleted ? "Deleted document" : source.documentTitle}
+          </h2>
+          <p className="text-xs text-slate-500">
+            Version {source.versionNo} · page {pageNo}
+            {page ? ` of ${page.pageCount}` : ""}
+            {onCited ? ` · cited as ${source.label}` : ""}
+          </p>
+        </div>
+        {!unavailable && (
+          <div className="flex items-center gap-1.5">
+            <button type="button" className={navButton} disabled={pageNo <= 1} onClick={() => setPageNo(pageNo - 1)}>
+              ‹ Previous
+            </button>
+            <button
+              type="button"
+              className={navButton}
+              disabled={!page || pageNo >= page.pageCount}
+              onClick={() => setPageNo(pageNo + 1)}
+            >
+              Next ›
+            </button>
+          </div>
+        )}
+        <button
+          type="button"
+          onClick={() => dialog.current?.close()}
+          className={`rounded-md px-2.5 py-1 text-sm text-slate-600 hover:bg-slate-100 ${FOCUS}`}
+          aria-label="Close page viewer"
+        >
+          Close <span className="text-xs text-slate-400">Esc</span>
+        </button>
+      </div>
+
+      {unavailable ? (
+        <div className="flex flex-1 items-center justify-center p-8">
+          <div className="max-w-md text-center text-sm">
+            {source.deleted ? (
+              <p className="text-slate-700">This document was deleted, so its pages are no longer stored.</p>
+            ) : (
+              <>
+                <p className="font-medium text-slate-800">Source replaced by version {source.replacedBy}</p>
+                <p className="mt-1 text-slate-600">
+                  Version {source.versionNo} was replaced, and its pages were removed with it. The passage it was cited
+                  for is still in the sources panel, as it was when the answer was written.
+                </p>
+              </>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+          <div className="min-h-0 flex-1 overflow-auto bg-slate-100 p-4">
+            {state.kind === "loading" && <p className="text-sm text-slate-500">Loading the page…</p>}
+            {state.kind === "gone" && (
+              <p className="text-sm text-slate-700">
+                This page is no longer available: the document was deleted or this version was replaced since.
+              </p>
+            )}
+            {state.kind === "error" && (
+              <p role="alert" className="text-sm text-red-700">
+                {state.message}
+              </p>
+            )}
+            {page?.hasImage && (
+              <>
+                {image === "loading" && <p className="text-sm text-slate-500">Rendering the page…</p>}
+                {image === "error" && (
+                  <p role="alert" className="text-sm text-red-700">
+                    Couldn&apos;t render this page.
+                  </p>
+                )}
+                <img
+                  key={pageNo}
+                  src={pageImageUrl(source.documentId, source.versionNo, pageNo)}
+                  alt={`Page ${pageNo} of ${page.documentTitle}, version ${page.versionNo}`}
+                  onLoad={() => setImage("ready")}
+                  onError={() => setImage("error")}
+                  className={`mx-auto max-w-full bg-white shadow ${image === "ready" ? "" : "hidden"}`}
+                />
+              </>
+            )}
+            {page && !page.hasImage && (
+              <div className="mx-auto max-w-3xl rounded bg-white p-6 shadow">
+                <p className="mb-3 text-xs text-slate-500">Text files have no page image; this is the page text.</p>
+                <div className="text-sm text-slate-800">
+                  <Markdown>{page.text ?? ""}</Markdown>
+                </div>
+              </div>
+            )}
+          </div>
+          <section
+            aria-label="Cited passage"
+            className="max-h-[40%] shrink-0 overflow-y-auto border-t border-slate-200 p-4 text-xs lg:max-h-none lg:w-80 lg:border-t-0 lg:border-l"
+          >
+            <h3 className="mb-1 font-medium uppercase tracking-wide text-slate-400">
+              {onCited ? `Passage ${source.label} on this page` : "Cited passage"}
+            </h3>
+            {onCited ? (
+              <>
+                <p className="mb-2 text-slate-500">
+                  Its exact position on the page isn&apos;t stored, so it&apos;s shown here rather than highlighted.
+                </p>
+                <div className="rounded-md border border-indigo-200 bg-indigo-50/50 p-2 text-slate-800">
+                  {source.kind === "table" ? (
+                    <Markdown>{source.content}</Markdown>
+                  ) : (
+                    <p className="whitespace-pre-wrap leading-5">{source.content}</p>
+                  )}
+                </div>
+              </>
+            ) : (
+              <p className="text-slate-600">
+                {source.label} is on page {source.pageNo}.{" "}
+                <button type="button" onClick={() => setPageNo(source.pageNo)} className={`text-indigo-700 hover:underline ${FOCUS}`}>
+                  Back to page {source.pageNo}
+                </button>
+              </p>
+            )}
+          </section>
+        </div>
+      )}
+    </dialog>
   );
 }

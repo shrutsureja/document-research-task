@@ -31,6 +31,10 @@ Old chat messages that cited the replaced version keep their text, but their cit
 
 **Deleting while a version is processing.** The worker can be reading or embedding a version when its document is deleted. Every write it makes references the version row. Updates find no row and inserts fail their foreign key, and both are turned into `VersionGoneError`, so the worker stops quietly and moves on. The delete's cascade has already removed everything, so nothing is orphaned. Tests cover delete while queued, while embedding, and while a v2 is processing with v1 current.
 
+### Page viewer endpoints
+
+`GET /api/docs/:id/versions/:versionNo/pages/:pageNo` returns the page's metadata (title, version, whether it is current, page count; page text only for files without a page image), and `…/image` returns a PDF page rendered to PNG from the stored file bytes. Both go through `data/versions.getVersionPage(userId, …)`, which joins document, version and page on the owner, and only finds **ready** versions. So another user's document, a replaced version (deleted at the swap), a version still processing and a page number past the end all return 404 (`routes/pages.int.test.ts`). The image response is `Cache-Control: private, max-age=300`.
+
 ## Deletion: delete means gone
 
 One transaction:

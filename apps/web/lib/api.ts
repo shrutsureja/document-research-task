@@ -13,6 +13,8 @@ import {
   documentResponseSchema,
   meResponseSchema,
   pageListSchema,
+  pageViewSchema,
+  type PageView,
   type Credentials,
   type DocumentSummary,
   type PageList,
@@ -100,6 +102,20 @@ export async function uploadVersion(documentId: string, file: File): Promise<Doc
 
 export async function getDocumentPages(documentId: string): Promise<PageList> {
   return pageListSchema.parse(await (await request(`/docs/${encodeURIComponent(documentId)}/pages`)).json());
+}
+
+function pagePath(documentId: string, versionNo: number, pageNo: number): string {
+  return `/docs/${encodeURIComponent(documentId)}/versions/${versionNo}/pages/${pageNo}`;
+}
+
+/** One page of a ready version, for the page viewer. */
+export async function getPageView(documentId: string, versionNo: number, pageNo: number): Promise<PageView> {
+  return pageViewSchema.parse(await (await request(pagePath(documentId, versionNo, pageNo))).json());
+}
+
+/** Same-origin URL of a PDF page rendered as an image, for an <img>. */
+export function pageImageUrl(documentId: string, versionNo: number, pageNo: number): string {
+  return `/api${pagePath(documentId, versionNo, pageNo)}/image`;
 }
 
 /** Deletes a document and everything derived from it. */

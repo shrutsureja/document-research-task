@@ -46,6 +46,12 @@ Each entry: what we chose, what we didn't, and why. New decisions are added at t
 - **Why:** follow-ups are how people ask. Searching both and checking every sentence against this turn's sources keeps a bad rewrite from turning into a wrong answer.
 - **Cost:** one extra model call per follow-up; a failed rewrite is an error, not a silent fallback.
 
+### 10. Page viewer: render on the server, show the passage beside the page
+- **Chose:** the API renders the requested PDF page to PNG on demand with the pdfjs + `@napi-rs/canvas` renderer ingestion already uses for vision, behind the same owner check as everything else. The cited chunk is shown next to the page.
+- **Didn't choose:** pdf.js in the browser (a second copy of pdfjs and its worker in the static build, and the whole PDF sent to the browser for one page), storing rendered page images (more bytes per version, more to delete), or highlighting the chunk on the page.
+- **Why:** the renderer and its fonts already run in the one container, so this is one route and no new dependency. Chunks don't store page coordinates; matching chunk text back to positions after the fact could highlight the wrong cell, and a wrong highlight is worse than none.
+- **Cost:** a render per page view (tens of milliseconds for these pages; cached privately for 5 minutes). Storing chunk positions at ingestion would make a true highlight possible later.
+
 ### 9. Chat scope stored per chat
 - **Chose:** each chat covers all documents or a selected set, in a `chat_documents` join table with `user_id` and cascades; search joins through `current_version_id`.
 - **Didn't choose:** a per-question filter sent by the client.

@@ -56,3 +56,22 @@ export type PageSummary = z.infer<typeof pageSummarySchema>;
 
 export const pageListSchema = z.object({ versionId: z.uuid().nullable(), pages: z.array(pageSummarySchema) });
 export type PageList = z.infer<typeof pageListSchema>;
+
+/**
+ * One page of one ready version, for the page viewer. A PDF page is shown as an image from
+ * `/docs/:id/versions/:versionNo/pages/:pageNo/image`; other files have no page image, so
+ * their page text comes in `text` instead.
+ */
+export const pageViewSchema = z.object({
+  documentId: z.uuid(),
+  documentTitle: z.string(),
+  versionNo: z.number().int(),
+  /** True when this version is the one in use. */
+  current: z.boolean(),
+  pageNo: z.number().int(),
+  pageCount: z.number().int(),
+  hasImage: z.boolean(),
+  /** Page text, only when there is no image. */
+  text: z.string().nullable(),
+});
+export type PageView = z.infer<typeof pageViewSchema>;

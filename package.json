@@ -12,7 +12,8 @@
     "test": "pnpm -r test",
     "test:unit": "pnpm -r test:unit",
     "lint": "eslint .",
-    "typecheck": "pnpm -r typecheck"
+    "typecheck": "pnpm -r typecheck",
+    "eval": "pnpm --filter @app/evals eval"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

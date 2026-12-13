@@ -76,6 +76,7 @@ Everything is read from env and validated with zod at startup (`apps/api/src/con
 | `VISION_PROVIDER` / `VISION_MODEL` | Defaults to the `LLM_*` values | Used only for table and scan transcription. `VISION_MODEL` is required when the vision provider differs from the chat one. |
 | `EMBEDDING_PROVIDER` / `EMBEDDING_MODEL` / `EMBEDDING_DIMS` | `openai` / `text-embedding-3-small` / `1536` | |
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` | | Only the ones for the providers in use |
+| `SIMILARITY_CUTOFF` | `0.25` | Gate 1's raw cosine cutoff. Provisional until `pnpm eval --sweep` sets it; see [answers-and-citations.md](answers-and-citations.md) |
 | `PORT` | `8080` | |
 | `LOG_LEVEL` | `info` | pino level |
 | `STATIC_DIR` | `/app/public` | Folder of the static web build; set in the Docker image |

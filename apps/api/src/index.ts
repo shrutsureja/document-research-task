@@ -45,7 +45,7 @@ async function main(): Promise<void> {
   });
   await worker.start();
 
-  const app = createApp(config, log, { onUploaded: () => worker.wake() });
+  const app = createApp(config, log, { onUploaded: () => worker.wake(), providers });
   const server = app.listen(config.port, () => {
     log.info({ port: config.port, provider: config.llm.provider, model: config.llm.model }, "listening");
   });

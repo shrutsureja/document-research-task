@@ -34,6 +34,12 @@ const envSchema = z.object({
   EMBEDDING_MODEL: z.string().min(1).default("text-embedding-3-small"),
   EMBEDDING_DIMS: z.coerce.number().int().min(1).max(4000).default(1536),
 
+  /**
+   * Gate 1: the lowest raw cosine similarity a question's best match may have before the
+   * app refuses without calling the model. Provisional until `pnpm eval --sweep` sets it.
+   */
+  SIMILARITY_CUTOFF: z.coerce.number().min(0).max(1).default(0.25),
+
   ANTHROPIC_API_KEY: optionalString,
   OPENAI_API_KEY: optionalString,
 });
@@ -50,6 +56,7 @@ export interface Config {
   llm: { provider: ProviderName; model: string };
   vision: { provider: ProviderName; model: string };
   embedding: { provider: "openai"; model: string; dims: number };
+  answer: { similarityCutoff: number };
   keys: { anthropic: string | undefined; openai: string | undefined };
 }
 
@@ -86,6 +93,7 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
       model: e.VISION_MODEL ?? e.LLM_MODEL,
     },
     embedding: { provider: e.EMBEDDING_PROVIDER, model: e.EMBEDDING_MODEL, dims: e.EMBEDDING_DIMS },
+    answer: { similarityCutoff: e.SIMILARITY_CUTOFF },
     keys: { anthropic: e.ANTHROPIC_API_KEY, openai: e.OPENAI_API_KEY },
   };
 }

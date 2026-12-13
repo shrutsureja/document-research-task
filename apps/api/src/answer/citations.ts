@@ -1,0 +1,171 @@
+import type { Segment } from "@app/shared";
+import { extractNumbers } from "../ingest/numbers";
+
+/**
+ * The citation check (docs/answers-and-citations.md, step 5). The answer is split into
+ * units: sentences of paragraphs, list items and table rows. A unit is supported only if:
+ * - it cites at least one source label, and every label is a source sent for this turn
+ * - every number in it appears in one of the sources it cites
+ * - enough of its content words appear in those sources
+ * Headings and table header rows are structure, not claims, and aren't checked.
+ */
+export const MIN_WORD_OVERLAP = 0.5;
+/** Units with fewer content words than this skip the overlap check (labels and numbers still apply). */
+const MIN_WORDS_FOR_OVERLAP = 3;
+
+const LABEL_RE = /\[(S\d+)\]/g;
+const LIST_RE = /^\s*(?:[-*+]|\d+[.)])\s+/;
+const STOPWORDS = new Set(
+  (
+    "the and for are was were with that this from have has had not but its it's into than then them they their there these those " +
+    "what which who whom when where why how all any each both few more most other some such only own same very can will just " +
+    "also about above after again against below between during before under over out off per our ours you your yours his her " +
+    "hers him she he its was been being did does doing would should could may might must shall one two three source sources " +
+    "document documents according reported report shows show listed list total value values"
+  ).split(" "),
+);
+
+function stem(word: string): string {
+  return word.replace(/(ings|ing|edly|ed|es|s|ly)$/, "");
+}
+
+function contentWords(text: string): string[] {
+  return (text.toLowerCase().match(/[a-z][a-z-]*[a-z]/g) ?? []).filter((w) => w.length >= 3 && !STOPWORDS.has(w));
+}
+
+export function labelsIn(text: string): string[] {
+  return [...new Set([...text.matchAll(LABEL_RE)].map((m) => m[1] ?? ""))].filter((l) => l !== "");
+}
+
+/** Splits a paragraph into sentences, keeping labels that follow the full stop with their sentence. */
+export function splitSentences(paragraph: string): string[] {
+  const out: string[] = [];
+  const re = /[.!?]["”')\]]*((?:\s*\[S\d+\])*)\s+(?=["“(]?[A-Z0-9])/g;
+  let start = 0;
+  for (const m of paragraph.matchAll(re)) {
+    const end = (m.index ?? 0) + m[0].length;
+    out.push(paragraph.slice(start, end).trim());
+    start = end;
+  }
+  const rest = paragraph.slice(start).trim();
+  if (rest !== "") out.push(rest);
+  return out;
+}
+
+interface Unit {
+  text: string;
+  block: Segment["block"];
+  blockIndex: number;
+  checked: boolean;
+}
+
+function parseUnits(answer: string): Unit[] {
+  const lines = answer.replace(/\r\n?/g, "\n").split("\n");
+  const units: Unit[] = [];
+  let blockIndex = -1;
+  let para: string[] = [];
+  let inList = false;
+  const flushPara = (): void => {
+    if (para.length === 0) return;
+    blockIndex++;
+    for (const s of splitSentences(para.join(" "))) units.push({ text: s, block: "paragraph", blockIndex, checked: true });
+    para = [];
+  };
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i] ?? "";
+    const trimmed = line.trim();
+    if (trimmed === "") {
+      flushPara();
+      inList = false;
+      i++;
+      continue;
+    }
+    if (/^#{1,6}\s/.test(trimmed)) {
+      flushPara();
+      inList = false;
+      blockIndex++;
+      units.push({ text: trimmed, block: "heading", blockIndex, checked: false });
+      i++;
+      continue;
+    }
+    if (trimmed.startsWith("|")) {
+      flushPara();
+      inList = false;
+      blockIndex++;
+      let row = 0;
+      while (i < lines.length && (lines[i] ?? "").trim().startsWith("|")) {
+        const r = (lines[i] ?? "").trim();
+        const separator = /^\|?(\s*:?-+:?\s*\|)+\s*:?-*:?\s*\|?$/.test(r);
+        if (!separator) units.push({ text: r, block: "table", blockIndex, checked: row > 0 });
+        row++;
+        i++;
+      }
+      continue;
+    }
+    if (LIST_RE.test(line)) {
+      flushPara();
+      if (!inList) blockIndex++;
+      inList = true;
+      units.push({ text: trimmed, block: "list", blockIndex, checked: true });
+      i++;
+      continue;
+    }
+    if (inList) {
+      // A continuation line of the previous list item.
+      const last = units.at(-1);
+      if (last) last.text += ` ${trimmed}`;
+      i++;
+      continue;
+    }
+    para.push(trimmed);
+    i++;
+  }
+  flushPara();
+  return units;
+}
+
+export interface CheckResult {
+  segments: Segment[];
+  supportedCount: number;
+  /** Labels cited by supported units. */
+  citedLabels: Set<string>;
+}
+
+/** Checks an answer against this turn's sources (label -> chunk text). */
+export function checkAnswer(answer: string, sources: Map<string, string>): CheckResult {
+  const units = parseUnits(answer);
+  // Table rows rarely carry their own labels: they take the labels of the sentence just before the table.
+  let lastLabels: string[] = [];
+  const segments: Segment[] = units.map((u) => {
+    let labels = labelsIn(u.text);
+    if (u.block === "table" && labels.length === 0) labels = lastLabels;
+    if (u.block === "paragraph" || u.block === "list") lastLabels = labels.length > 0 ? labels : lastLabels;
+    if (!u.checked) return { text: u.text, block: u.block, blockIndex: u.blockIndex, supported: null, labels, reasons: [] };
+
+    const reasons: string[] = [];
+    const known = labels.filter((l) => sources.has(l));
+    if (labels.length === 0) reasons.push("cites no source");
+    else if (known.length < labels.length) reasons.push("cites a source that wasn't provided");
+    const cited = known.map((l) => sources.get(l) ?? "").join("\n");
+
+    const claim = u.text.replace(LABEL_RE, " ").replace(LIST_RE, "");
+    const sourceNumbers = new Set(extractNumbers(cited));
+    const missing = [...new Set(extractNumbers(claim))].filter((n) => !sourceNumbers.has(n));
+    if (known.length > 0 && missing.length > 0) reasons.push(`numbers not in the cited source: ${missing.join(", ")}`);
+
+    const words = contentWords(claim);
+    if (known.length > 0 && words.length >= MIN_WORDS_FOR_OVERLAP) {
+      const sourceStems = new Set(contentWords(cited).map(stem));
+      const found = words.filter((w) => sourceStems.has(stem(w))).length;
+      if (found / words.length < MIN_WORD_OVERLAP) reasons.push("wording doesn't match the cited source");
+    }
+    return { text: u.text, block: u.block, blockIndex: u.blockIndex, supported: reasons.length === 0, labels: known, reasons };
+  });
+  const supported = segments.filter((s) => s.supported === true);
+  return {
+    segments,
+    supportedCount: supported.length,
+    citedLabels: new Set(supported.flatMap((s) => s.labels)),
+  };
+}

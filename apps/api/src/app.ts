@@ -7,15 +7,20 @@ import type { Config } from "./config";
 import { apiNotFound, errorHandler } from "./http/errors";
 import type { Logger } from "./logger";
 import { authRouter } from "./routes/auth";
+import { chatsRouter } from "./routes/chats";
 import { documentsRouter } from "./routes/documents";
+import { createProviders, type Providers } from "./providers";
 
 /** Builds the Express app: the API under /api and, when configured, the static web build. */
-export interface AppHooks {
+export interface AppDeps {
   /** Called after an upload is queued, so the ingestion worker starts at once. */
-  onUploaded: () => void;
+  onUploaded?: () => void;
+  /** Model providers; built from config when not given. Tests pass fakes. */
+  providers?: Pick<Providers, "chat" | "embedding">;
 }
 
-export function createApp(config: Config, log: Logger, hooks: AppHooks = { onUploaded: () => undefined }): Express {
+export function createApp(config: Config, log: Logger, deps: AppDeps = {}): Express {
+  const providers = deps.providers ?? createProviders(config);
   const app = express();
   app.disable("x-powered-by");
   app.set("trust proxy", 1);
@@ -43,7 +48,16 @@ export function createApp(config: Config, log: Logger, hooks: AppHooks = { onUpl
     res.json({ ok: true });
   });
   api.use("/auth", authRouter(config));
-  api.use("/docs", documentsRouter(hooks.onUploaded));
+  api.use("/docs", documentsRouter(deps.onUploaded ?? (() => undefined)));
+  api.use(
+    "/chats",
+    chatsRouter({
+      chat: providers.chat,
+      embedding: providers.embedding,
+      similarityCutoff: config.answer.similarityCutoff,
+      log: log.child({ component: "answer" }),
+    }),
+  );
   api.use(apiNotFound);
   app.use("/api", api);
 

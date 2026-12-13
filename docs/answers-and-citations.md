@@ -17,7 +17,7 @@
    - de-duplicated
 2. **Gate 1, similarity:** if the best cosine similarity (over both searches) is below the cutoff, refuse without calling the model.
    - The gate uses raw cosine similarity. A merged rank score has no fixed scale, so it can't be thresholded meaningfully.
-   - The cutoff is set from the eval set (see [evals.md](evals.md)), not guessed.
+   - The cutoff is set from the eval set (see [evals.md](evals.md)), not guessed. **Until the sweep runs, it is a provisional `SIMILARITY_CUTOFF=0.25`.** With `text-embedding-3-small` on the fixtures, related questions scored about 0.59 and an unrelated one 0.10 (see [model-providers.md](model-providers.md)); 0.25 sits between, leaning towards answering, because gate 2 still catches unsupported answers.
 3. **Prompt:**
    - Sources are labelled `[S1]…[Sn]` and wrapped in delimiters. Any delimiter text inside a document is escaped first.
    - The last 3 turns go in as conversation (user and assistant messages) so the model understands what "it" or "that year" means. Earlier answers are conversation, **never sources**: their old `[S#]` labels are stripped, and only this turn's retrieved chunks are labelled sources.
@@ -35,6 +35,15 @@
    - sentences that fail are marked "not supported by your documents"
 6. **Gate 2, supported content:** if no sentence passes, the final message is replaced by the refusal.
 7. **Store** the message with its citations (chunk ids plus a short snippet) and, for a follow-up, the rewritten query (`messages.search_query`).
+
+## Implementation (`apps/api/src/answer/`, `data/search.ts`, `routes/chats.ts`)
+
+- **API:** `POST /api/chats` `{scope: "all" | "selected", documentIds}` creates a chat (404 if any id isn't the user's); `GET /api/chats` lists chats; `GET /api/chats/:id` returns the chat with its messages; `POST /api/chats/:id/messages` `{question}` asks, answering with **server-sent events**: `question` (the stored question), `search` (the rewritten query, or null), `delta` (answer text as it streams, before checking), then `done` (the stored, checked answer or refusal) or `error` (the stored error). The answer is generated and stored even if the browser disconnects.
+- **Search** (`retrieve.ts`): for each query (rewrite and original), the top 8 vector matches and the top 4 keyword matches. Keyword matching ORs the question's word and number runs in a Postgres `tsquery`; only `[a-z0-9]` runs are kept, so typed punctuation can't change the query. Every hit, keyword ones included, carries its raw cosine similarity. The model gets the best 6 vector matches plus up to 2 keyword-only matches, labelled `[S1]…[S8]` in that order.
+- **History:** the last 3 question/answer turns, skipping stored errors.
+- **The check** (`citations.ts`) works on units: each sentence of a paragraph, each list item, each table row. Headings and table header rows aren't claims and aren't checked. A table row without its own label takes the labels of the sentence just before the table. A unit is supported when it has at least one label, every label is one of this turn's sources, every number is in a cited source (same normalisation as the layer 2 number check), and, for units with 3 or more content words, at least half of them (stemmed, stopwords dropped) appear in the cited sources.
+- **Stored per answer:** `messages.citations` holds every source sent (document, version, page, kind, chunk text, similarity, and whether a supported sentence cited it); `messages.checked` holds the per-unit result; `messages.search_query` the rewrite.
+- **Refusal wording:** gate 1 says "I couldn't find anything about this in your documents… Searched for: “…”"; gate 2 says "Your documents don't clearly answer this… Searched for: “…”" and keeps the closest passages as sources. A sentence like "your documents don't cover X" has no label, so it is flagged like any other unsupported sentence.
 
 ## Chat scope
 

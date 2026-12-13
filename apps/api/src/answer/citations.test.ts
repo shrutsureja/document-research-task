@@ -1,0 +1,80 @@
+import { describe, expect, it } from "vitest";
+import { checkAnswer, splitSentences } from "./citations";
+
+const sources = new Map([
+  [
+    "S1",
+    "# Revenue and headcount by segment\n\n| Segment | Revenue 2024 | Revenue 2025 |\n| --- | --- | --- |\n| Consumer | 4,210 | 4,655 |\n| Enterprise | 6,980 | 7,402 |",
+  ],
+  ["S2", "Headcount grew in every segment. The public sector team had 98 staff in 2024."],
+]);
+
+describe("splitSentences", () => {
+  it("keeps labels after the full stop with their sentence and doesn't split decimals", () => {
+    expect(splitSentences("Revenue was 4.5 million [S1]. Staff grew. [S2] Then it fell [S1].")).toEqual([
+      "Revenue was 4.5 million [S1].",
+      "Staff grew. [S2]",
+      "Then it fell [S1].",
+    ]);
+  });
+});
+
+describe("checkAnswer", () => {
+  it("supports a sentence whose label, numbers and words match the cited source", () => {
+    const r = checkAnswer("Enterprise revenue in 2025 was 7,402 [S1].", sources);
+    expect(r.supportedCount).toBe(1);
+    expect(r.segments[0]).toMatchObject({ supported: true, labels: ["S1"], reasons: [] });
+    expect([...r.citedLabels]).toEqual(["S1"]);
+  });
+
+  it("flags a wrong number even with the right label", () => {
+    const r = checkAnswer("Enterprise revenue in 2025 was 7,420 [S1].", sources);
+    expect(r.segments[0]?.supported).toBe(false);
+    expect(r.segments[0]?.reasons.join()).toMatch(/numbers not in the cited source: 7420/);
+  });
+
+  it("flags a sentence without a label, and a label that wasn't sent", () => {
+    const r = checkAnswer("Enterprise revenue was 7,402. Consumer revenue was 4,655 [S9].", sources);
+    expect(r.segments.map((s) => s.reasons[0])).toEqual(["cites no source", "cites a source that wasn't provided"]);
+    expect(r.supportedCount).toBe(0);
+  });
+
+  it("flags wording that isn't in the cited source", () => {
+    const r = checkAnswer("The company opened three new offices in Lisbon and Berlin [S2].", sources);
+    expect(r.segments[0]?.reasons).toContain("wording doesn't match the cited source");
+  });
+
+  it("checks the number against the cited source only, not another one", () => {
+    const r = checkAnswer("The public sector team had 98 staff in 2024 [S1].", sources);
+    expect(r.segments[0]?.supported).toBe(false);
+    expect(checkAnswer("The public sector team had 98 staff in 2024 [S2].", sources).supportedCount).toBe(1);
+  });
+
+  it("checks list items, leaves headings unchecked, and lets table rows inherit the label before them", () => {
+    const answer = [
+      "## Revenue",
+      "",
+      "- Consumer revenue in 2025 was 4,655 [S1].",
+      "- Enterprise revenue in 2025 was 9,999 [S1].",
+      "",
+      "Revenue by segment [S1]:",
+      "",
+      "| Segment | 2025 |",
+      "| --- | --- |",
+      "| Consumer | 4,655 |",
+    ].join("\n");
+    const r = checkAnswer(answer, sources);
+    expect(r.segments.map((s) => [s.block, s.supported])).toEqual([
+      ["heading", null],
+      ["list", true],
+      ["list", false],
+      ["paragraph", true],
+      ["table", null],
+      ["table", true],
+    ]);
+  });
+
+  it("an answer that only says the documents don't cover it has no supported sentence", () => {
+    expect(checkAnswer("Your documents don't cover the capital of France.", sources).supportedCount).toBe(0);
+  });
+});

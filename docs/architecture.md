@@ -7,7 +7,7 @@ Browser ──► app container (Express, one port)
               ├─ /            static Next.js export
               ├─ /api/auth    sign-up, login, logout
               ├─ /api/docs    upload, list, new version, delete, page image
-              ├─ /api/chat    ask a question (SSE stream)
+              ├─ /api/chats   create (with scope), list, read, ask (SSE stream)
               └─ worker       in-process ingestion jobs
                     │
                     ├──► Postgres + pgvector (all data, including file bytes)
@@ -45,12 +45,12 @@ docs/          this folder
 | `chunks` | id, version_id, user_id, page_no, ordinal, kind (`text` / `table`), content, tsv, embedding `vector`, embedding_model, embedding_dims | GIN index on tsv. The vector column has no fixed dimension so it can follow `EMBEDDING_MODEL`; the HNSW index is an expression index per dimension (`(embedding::vector(n))`), added with ingestion |
 | `chats` | id, user_id, title, scope (`all` / `selected`) | |
 | `chat_documents` | chat_id, document_id, user_id | The documents a `selected` chat covers. Foreign keys `(chat_id, user_id)` and `(document_id, user_id)`, both cascading |
-| `messages` | id, chat_id, user_id, role, content, status, search_query, citations (jsonb) | `search_query` is the rewritten question for a follow-up. Citations store chunk ids plus a snippet; scrubbed on delete |
+| `messages` | id, chat_id, user_id, role, content, status, search_query, citations (jsonb), checked (jsonb) | `search_query` is the rewritten question for a follow-up. Citations store chunk ids plus a snippet; scrubbed on delete |
 
 - Every table carries `user_id`, even when it can be derived through a join. Each query can then filter by owner directly, and a missing filter shows up in review.
 - All foreign keys are `ON DELETE CASCADE`. Child tables reference their parent by `(id, user_id)`, so ownership can't disagree between parent and child.
 - `schema_migrations` (name, applied_at) records applied migrations. It's the only table without `user_id`, because it holds no user data.
-- Schema: `apps/api/src/db/migrations/` (`001_init.sql`, `002_ingest.sql`).
+- Schema: `apps/api/src/db/migrations/` (`001_init.sql`, `002_ingest.sql`, `003_chat.sql`).
 
 ## Request flows
 

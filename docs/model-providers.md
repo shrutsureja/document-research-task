@@ -4,18 +4,25 @@ The app isn't tied to one AI vendor. Every model call goes through a small inter
 
 ## Interfaces
 
+In `apps/api/src/providers/types.ts`:
+
 ```ts
 interface ChatProvider {
+  readonly name: string;
+  readonly model: string;
   streamAnswer(input: { system: string; messages: Msg[]; maxTokens: number }): AsyncIterable<string>;
   transcribePage?(input: { image: Buffer; pageText: string }): Promise<string>; // vision-capable only
 }
 
 interface EmbeddingProvider {
+  readonly name: string;
   readonly model: string;
   readonly dims: number;
   embed(texts: string[]): Promise<number[][]>;
 }
 ```
+
+Every failure is a `ProviderError` with a code: `not_configured` (no key), `refused` (the model declined), `truncated` (hit the token limit), `upstream` (API or network error). A refusal or a truncated reply is never passed on as an answer.
 
 ## Adapters
 
@@ -25,7 +32,12 @@ interface EmbeddingProvider {
 | OpenAI | yes | yes | yes | build first |
 | Gemini | yes | yes | yes | if time allows |
 
-Each adapter is one file in `apps/api/src/providers/` and uses that vendor's official SDK.
+Each adapter is one file in `apps/api/src/providers/` and uses that vendor's official SDK. `providers/index.ts` builds them from config.
+
+- **Anthropic** (`anthropic.ts`, `@anthropic-ai/sdk`): `messages.stream`, streaming only `text_delta` events. Thinking is left at the model default (adaptive on `claude-opus-5-5`). The SDK's server-side refusal fallback (retrying a refused request on another model) is deliberately **not** enabled: it would silently change which model answered. A refusal becomes `ProviderError("refused")`.
+- **OpenAI** (`openai.ts`, `openai`): the Responses API with `stream: true`, streaming `response.output_text.delta`; refusal, incomplete and failed events become errors. Requests set `store: false` so OpenAI doesn't keep them as stored responses. Embeddings go in batches of 256, are re-ordered by index, and their dimension is checked against `EMBEDDING_DIMS`.
+- **Missing key:** the provider is replaced by a stub whose every call throws `ProviderError("not_configured")`, so the app can start and show a clear error (see [deployment.md](deployment.md)).
+- **Tests** (`*.test.ts` next to each adapter) use mocked SDK clients and check the exact request sent, text streaming, and the error mapping. No test calls a real API.
 
 ## Rules
 

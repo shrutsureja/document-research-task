@@ -15,3 +15,28 @@
 Each entry: what it got wrong, how it was caught, and the fix.
 
 <!-- Add entries as they happen, with the date and the commit that fixed it. -->
+
+### 2026-12-13: pdfjs-dist v6 API written from memory of older versions
+- **What:** the first page extractor called `doc.destroy()` and passed `isEvalSupported`. In pdfjs-dist 6, `destroy()` is on the loading task and `isEvalSupported` no longer exists.
+- **Caught by:** running the extractor on a fixture (`TypeError: doc.destroy is not a function`), then `tsc` flagged the unknown option.
+- **Fix:** `task.destroy()` and the option removed, in the layer 1 table detection commit.
+
+### 2026-12-13: table detector dropped the last wrapped line of a table
+- **What:** a rule that trims trailing single-cell lines off a table region (they are usually text after the table) also removed the wrapped second line of the last row's cell.
+- **Caught by:** reading the markdown output for the `wrapped-cells.pdf` fixture before writing its test.
+- **Fix:** only trim a trailing line when its gap is a normal row gap, not a wrapped-line gap. Same commit.
+
+### 2026-12-13: synthetic test data that didn't test what it claimed
+- **What:** a synthetic "cell split into several text items" test placed the items 5pt apart, exactly the segment threshold, so it tested the threshold instead of the merge; the two-column prose case used 8-word lines with a threshold of "over 8 words".
+- **Caught by:** the tests failing on the first run; checking the numbers showed the test data, not the detector, was wrong for the first, and the threshold was too loose for the second.
+- **Fix:** realistic word gaps in the test; prose threshold lowered to over 5 words per cell.
+
+### 2026-12-13: guessed a model name
+- **What:** the first config draft defaulted `VISION_MODEL` for OpenAI to a model id written from memory, not checked against OpenAI's current model list.
+- **Caught by:** self-review before committing.
+- **Fix:** no guessed default: `VISION_MODEL` is required when the vision provider differs from the chat provider.
+
+### 2026-12-13: tool guidance suggested a fallback that breaks a design rule
+- **What:** the Claude API reference used while writing the Anthropic adapter recommends enabling server-side refusal fallbacks (retry on another model) by default for `claude-opus-5-5`.
+- **Caught by:** checking it against `docs/model-providers.md` ("no silent fallback") and guarantee 1 in `.claude/rules/always.md`.
+- **Fix:** not enabled; a refusal is a `ProviderError("refused")`. The reason is written in `docs/model-providers.md`.

@@ -84,6 +84,37 @@ describe("checkAnswer", () => {
     expect(checkAnswer("Here is the answer:", sources).segments[0]?.supported).toBe(false);
   });
 
+  it("a short title on its own line is structure; a title with a number is still a claim", () => {
+    const answer = [
+      "**Technical skills**",
+      "",
+      "- Consumer revenue in 2025 was 4,655 [S1].",
+      "",
+      "Other strengths from the summary",
+      "",
+      "The public sector team had 98 staff in 2024 [S2].",
+      "",
+      "**Revenue grew 40% in 2025**",
+      "",
+      "- Enterprise revenue in 2025 was 7,402 [S1].",
+    ].join("\n");
+    const r = checkAnswer(answer, sources);
+    expect(r.segments.map((s) => [s.block, s.supported])).toEqual([
+      ["heading", null],
+      ["list", true],
+      ["heading", null],
+      ["paragraph", true],
+      ["paragraph", false],
+      ["list", true],
+    ]);
+    // A one-line sentence is not a title, and nor is a long line or the last line.
+    expect(checkAnswer("Revenue rose sharply.\n\n- Consumer revenue in 2025 was 4,655 [S1].", sources).segments[0]?.supported).toBe(false);
+    expect(
+      checkAnswer("**Everything the company did well across all of its many segments**\n\nMore.", sources).segments[0]?.block,
+    ).toBe("paragraph");
+    expect(checkAnswer("Some closing words", sources).segments[0]?.supported).toBe(false);
+  });
+
   it("an unlabelled sentence is checked against its paragraph's labels, and must still match them", () => {
     const ok = checkAnswer("Enterprise revenue in 2025 was 7,402. Consumer revenue in 2025 was 4,655 [S1].", sources);
     expect(ok.segments.map((s) => s.supported)).toEqual([true, true]);

@@ -65,3 +65,8 @@ Each entry: what it got wrong, how it was caught, and the fix.
 - **What:** the page used `min-h-screen`, so a long answer pushed the question box below the fold and it looked like the chat couldn't continue. I had noticed "the whole page scrolls" and reported it as minor.
 - **Caught by:** Shrut ("why can I not continue the chat").
 - **Fix:** fixed-height layout; only the thread scrolls and the question box is pinned.
+
+### 2026-12-13: citation checker flagged section titles
+- **What:** answers with bold section titles ("**Technical skills**", "**Other strengths from his summary and work**") got the "not supported" underline on each title. The checker only knew `#` headings as structure. The earlier lead-in fix covered lines ending in ":" and missed titles without a colon.
+- **Caught by:** Shrut, on a real answer about a resume.
+- **Fix:** a one-line paragraph followed by more of the answer is a title when it is entirely bold or plain, at most 8 words, with no label, number, date or amount, and no closing full stop. Re-checking that answer: 4 titles skipped, all 15 claims still checked. A title with a number is still checked (unit test).

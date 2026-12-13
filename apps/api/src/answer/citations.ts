@@ -7,8 +7,8 @@ import { extractNumbers } from "../ingest/numbers";
  * - it cites at least one source label, and every label is a source sent for this turn
  * - every number in it appears in one of the sources it cites
  * - enough of its content words appear in those sources
- * Headings, table header rows and short lead-in lines ("Costs by volume:") are structure,
- * not claims, and aren't checked. A sentence without its own label is checked against the
+ * Headings, table header rows, short titles ("**Technical skills**") and short lead-in
+ * lines ("Costs by volume:") are structure, not claims, and aren't checked. A sentence without its own label is checked against the
  * labels of the nearest labelled sentence in the same paragraph (or, before a table, the
  * paragraph above it): the numbers and wording must still be in those sources.
  */
@@ -17,6 +17,8 @@ export const MIN_WORD_OVERLAP = 0.5;
 const MIN_WORDS_FOR_OVERLAP = 3;
 /** A lead-in line: ends with a colon, no label, no number, at most this many words. */
 const LEAD_IN_MAX_WORDS = 12;
+/** A title line: a one-line paragraph, no label, no number, no full stop, at most this many words. */
+const TITLE_MAX_WORDS = 8;
 
 const LABEL_RE = /\[(S\d+)\]/g;
 const LIST_RE = /^\s*(?:[-*+]|\d+[.)])\s+/;
@@ -62,6 +64,8 @@ interface Unit {
   block: Segment["block"];
   blockIndex: number;
   checked: boolean;
+  /** For paragraph units: how many source lines the paragraph had. */
+  paragraphLines?: number;
 }
 
 function parseUnits(answer: string): Unit[] {
@@ -73,7 +77,8 @@ function parseUnits(answer: string): Unit[] {
   const flushPara = (): void => {
     if (para.length === 0) return;
     blockIndex++;
-    for (const s of splitSentences(para.join(" "))) units.push({ text: s, block: "paragraph", blockIndex, checked: true });
+    for (const s of splitSentences(para.join(" ")))
+      units.push({ text: s, block: "paragraph", blockIndex, checked: true, paragraphLines: para.length });
     para = [];
   };
   let i = 0;
@@ -127,6 +132,17 @@ function parseUnits(answer: string): Unit[] {
     i++;
   }
   flushPara();
+  // A short title on its own line, followed by more of the answer, is structure. It is
+  // shown as a heading.
+  for (const [k, u] of units.entries()) {
+    const prev = units[k - 1];
+    const next = units[k + 1];
+    const alone = prev?.blockIndex !== u.blockIndex && next?.blockIndex !== u.blockIndex;
+    if (u.block === "paragraph" && alone && u.paragraphLines === 1 && next !== undefined && isTitle(u.text)) {
+      u.block = "heading";
+      u.checked = false;
+    }
+  }
   // A short unlabelled line ending in ":" that introduces a list or table is structure.
   for (const [k, u] of units.entries()) {
     const next = units[k + 1];
@@ -142,6 +158,19 @@ function parseUnits(answer: string): Unit[] {
     }
   }
   return units;
+}
+
+function isTitle(text: string): boolean {
+  const t = text.trim();
+  const plain = t.replace(/^\*\*(.+)\*\*:?$/, "$1").replace(/:$/, "").trim();
+  return (
+    plain !== "" &&
+    !/[.!?]$/.test(plain) &&
+    !plain.includes("**") &&
+    labelsIn(plain).length === 0 &&
+    extractNumbers(plain).length === 0 &&
+    plain.split(/\s+/).length <= TITLE_MAX_WORDS
+  );
 }
 
 function isLeadIn(text: string): boolean {

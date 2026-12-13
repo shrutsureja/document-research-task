@@ -57,5 +57,20 @@ Each adapter is one file in `apps/api/src/providers/` and uses that vendor's off
 
 ## Real end-to-end check (2026-12-13)
 
-- **Chat (Anthropic):** works; see the smoke numbers above.
-- **Embeddings (OpenAI):** with `OPENAI_API_KEY` set, uploads through the running app reach the embedding stage and then fail with `upstream`. The OpenAI API answers `429`, type `insufficient_quota`, code `credit_balance_exhausted`: the account has no credit. End-to-end embedding with a real key is still unverified. The similarity query and the HNSW index are tested with a fake embedding provider (`ingest/ingest.int.test.ts`).
+Through the running app container (`docker compose up`), with Anthropic for chat and vision and OpenAI for embeddings:
+
+- **Chat:** `claude-opus-5-5` streams; first token 640 ms (smoke script above).
+- **Upload to `ready`:** `two-page-table.pdf` and `merged-header.pdf` were both `ready` and current about 5 s after upload. That includes one real vision call for the merged-header page, whose transcription passed the number check (16 numbers, none invented or dropped).
+- **Embeddings:** all 6 chunks embedded with `text-embedding-3-small`, `embedding_dims = 1536`, and `vector_dims(embedding) = 1536`. `chunks_embedding_hnsw_1536` exists.
+- **Similarity query** (real question embeddings, scoped to the user's current versions, raw cosine similarity):
+
+| Question | Top chunk | Similarity |
+|---|---|---|
+| What was Enterprise revenue in 2025? | merged-header p1, table | 0.588 |
+| How many people worked in the public sector segment in 2024? | merged-header p1, table | 0.586 |
+| Which items are in the long inventory list? | two-page-table p1, table | 0.314 |
+| What is the capital of France? (unrelated) | merged-header p1, table | 0.098 |
+
+The unrelated question scores far below the related ones, which is what gate 1's cutoff will rely on. The cutoff itself comes from `pnpm eval --sweep`, not from these four numbers.
+
+- **Before credit was added**, every embedding call returned `429` with type `insufficient_quota` and code `credit_balance_exhausted`. Uploads failed at the embedding stage with "the account has no remaining credit or quota", as designed.

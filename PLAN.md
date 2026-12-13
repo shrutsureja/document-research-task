@@ -15,8 +15,8 @@ Users sign up, upload PDFs (and .txt or .md), and ask questions. The app answers
 | 0–3 | **Table test first:** collect hard-table PDFs, build layer 1 table detection against them | Fixture pages turn into correct markdown tables, or we know exactly where they don't |
 | 3–7 | Scaffold (pnpm workspaces), Dockerfile, compose, env schema, migrations, sign-up and login, provider adapters (Anthropic + OpenAI) | `docker compose up` serves a login page; adapters stream a test reply |
 | 7–14 | Upload, page splitting, chunking, layer 2 for flagged pages, embeddings, progress | A 100-page table-heavy PDF processes with visible progress |
-| 14–22 | Search, gate 1, prompt, streaming, citation checking, gate 2 | Answers stream with checked citations; unanswerable questions refuse |
-| 22–30 | Versions, delete, frontend (document list, chat, sources panel, page viewer) | Full user flow works in the browser |
+| 14–22 | Search with chat scope, follow-up rewrite, gate 1, prompt, streaming, citation checking, gate 2 | Answers stream with checked citations; follow-ups are rewritten and searched both ways; unanswerable questions refuse |
+| 22–30 | Versions, delete (including scoped chats), frontend (document list, chat with scope picker and "Searched for", sources panel, page viewer) | Full user flow works in the browser |
 | 30–36 | Eval set and cutoff tuning; isolation, versioning, deletion tests; evals on two providers | `pnpm test` and `pnpm eval` pass and print numbers |
 | 36–42 | Buffer, polish, Gemini adapter if time allows, Render blueprint | Hosted URL works |
 | 42–46 | README (run, how it works, decisions, not built, risks, eval numbers), AI_NOTES | |
@@ -31,7 +31,7 @@ Users sign up, upload PDFs (and .txt or .md), and ask questions. The app answers
 
 - **Sharing, teams, SSO, email verification, billing:** not asked for.
 - **Formats other than PDF, .txt and .md:** time.
-- **Agentic multi-step retrieval and rewriting follow-up questions:** they add risk to "wrong is worse than nothing" for little gain in 48 hours.
+- **Agentic multi-step retrieval:** it adds risk to "wrong is worse than nothing" for little gain in 48 hours. (Follow-up rewriting was moved into scope: one rewrite call, with the original question searched too and the rewrite shown to the user.)
 - **Postgres row-level security:** owner scoping in one data layer plus an isolation test instead. It's the documented next step.
 - **Multiple app instances:** the in-process worker assumes one instance.
 

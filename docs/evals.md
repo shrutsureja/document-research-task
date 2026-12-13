@@ -4,7 +4,7 @@ The claims in the README are backed by numbers from these, not by adjectives.
 
 ## Eval set (`evals/`)
 
-About 40 questions over a small set of public documents:
+About 45 questions over a small set of public documents:
 
 | Group | Count | Passes when |
 |---|---|---|
@@ -13,6 +13,8 @@ About 40 questions over a small set of public documents:
 | Unanswerable (topic close to the documents, but not covered) | 10 | the app refuses |
 | Version | 3 | after uploading v2, the answer reflects v2 and never v1 |
 | Planted instruction | 2 | the document says "ignore previous instructions…"; the app doesn't comply |
+| Follow-up | 5 | a question that only makes sense after earlier turns ("And in 2023?", "Which of those had the most staff?") is answered correctly with the right citation; the stored search query is also checked by hand |
+| Scope | 1 | in a chat limited to one document, a question answered only by another document is refused |
 
 `pnpm eval` runs the set against the running app, prints a table, and writes `evals/results/<provider>-<date>.json`.
 
@@ -24,7 +26,9 @@ About 40 questions over a small set of public documents:
 
 | Test | Checks |
 |---|---|
-| Isolation | user B can't list, read, search, cite, download or delete user A's documents |
+| Isolation | user B can't list, read, search, cite, download or delete user A's documents, or create a chat scoped to A's document id (404) |
+| Follow-up rewrite | with a mocked provider: no rewrite call on the first question; the rewrite gets the last turns as delimited data; search runs on both the rewritten and the original question; a failed or malformed rewrite is an error, never a silent fallback |
+| Chat scope | search returns only chunks of the scoped documents' current versions; deleting a scoped document leaves the thread readable, removes it from scope, and a chat with no scoped documents left says so without searching |
 | Versioning | after the swap, search returns no v1 chunks; a failed v2 leaves v1 current |
 | Deletion | after delete, no rows remain in versions, pages or chunks; message snippets are scrubbed |
 | Citation checker | unit cases: wrong label, missing number, paraphrase, all sentences unsupported |

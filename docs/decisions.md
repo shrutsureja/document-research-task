@@ -39,3 +39,14 @@ Each entry: what we chose, what we didn't, and why. New decisions are added at t
 - **Chose:** a provider error gives an error, low similarity gives a refusal, and unsupported sentences are flagged.
 - **Didn't choose:** any fallback answering path.
 - **Why:** the first user quote.
+
+### 8. Follow-ups: rewrite, but search the original too
+- **Chose:** one provider-agnostic call that rewrites a follow-up into a standalone question; search on both the rewrite and the original, merged; the rewrite shown as "Searched for: …"; earlier turns passed as conversation, never as sources.
+- **Didn't choose:** searching only the raw follow-up ("What about 2023?" finds nothing useful), searching only the rewrite (a bad rewrite would hide the right pages), or an agentic retrieval loop.
+- **Why:** follow-ups are how people ask. Searching both and checking every sentence against this turn's sources keeps a bad rewrite from turning into a wrong answer.
+- **Cost:** one extra model call per follow-up; a failed rewrite is an error, not a silent fallback.
+
+### 9. Chat scope stored per chat
+- **Chose:** each chat covers all documents or a selected set, in a `chat_documents` join table with `user_id` and cascades; search joins through `current_version_id`.
+- **Didn't choose:** a per-question filter sent by the client.
+- **Why:** the scope stays the same for the whole thread, and new versions and deletes are picked up by the schema without extra bookkeeping.

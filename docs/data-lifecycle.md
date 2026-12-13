@@ -8,7 +8,7 @@
 - **The schema enforces ownership too.** Child tables reference their parent by `(id, user_id)`, so a page, chunk, version or message can't point at a parent owned by another user even if the data layer had a bug.
 - **Every table carries `user_id`**, including pages and chunks, so even search queries filter by owner directly.
 - **Files are served only through an authenticated route** that checks ownership. There are no public file URLs.
-- **The isolation test** signs in as user B and tries to list, read, search, cite, download and delete user A's documents by guessing ids. Every attempt must return 404.
+- **The isolation test** signs in as user B and tries to list, read, search, cite, download and delete user A's documents by guessing ids, and to create a chat scoped to one of A's document ids. Every attempt must return 404.
 - **Next hardening step**, not built: Postgres row-level security as a second layer under the data layer.
 
 ## Versions: a new upload replaces the old one
@@ -29,6 +29,8 @@ Old chat messages that cited the replaced version keep their text, but their cit
 One transaction:
 1. Delete the document. The cascade removes all its versions, file bytes, pages, chunks and embeddings.
 2. Scrub the stored snippets in `messages.citations` that point to it. They show as "source deleted".
+
+In a chat limited to selected documents, the deleted document drops out of the chat's scope by cascade (`chat_documents`). The thread stays readable with "source deleted" citations; new questions search only the scoped documents that remain, and if none remain the app says so instead of searching. Question and answer text, including the rewritten search query of a follow-up, is the user's conversation and stays; only the citation snippets are document content and are scrubbed.
 
 Because file bytes live in Postgres, there is no file on disk left behind. Postgres frees the space on its normal vacuum.
 

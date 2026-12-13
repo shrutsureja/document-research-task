@@ -283,3 +283,76 @@ describe("chats API", () => {
     await request(app).post("/api/chats").set("Cookie", b).send({ scope: "selected", documentIds: [] }).expect(400);
   });
 });
+
+describe("delete means gone", () => {
+  async function countFor(documentId: string): Promise<Record<string, number>> {
+    const q = async (sql: string): Promise<number> =>
+      Number((await useTestPool().query<{ n: string }>(sql, [documentId])).rows[0]?.n ?? 0);
+    return {
+      documents: await q("SELECT count(*) AS n FROM documents WHERE id = $1"),
+      versions: await q("SELECT count(*) AS n FROM document_versions WHERE document_id = $1"),
+      pages: await q(
+        "SELECT count(*) AS n FROM pages p JOIN document_versions v ON v.id = p.version_id WHERE v.document_id = $1",
+      ),
+      chunks: await q(
+        "SELECT count(*) AS n FROM chunks c JOIN document_versions v ON v.id = c.version_id WHERE v.document_id = $1",
+      ),
+      scopes: await q("SELECT count(*) AS n FROM chat_documents WHERE document_id = $1"),
+      snippets: await q(
+        `SELECT count(*) AS n FROM messages m, jsonb_array_elements(m.citations) e
+          WHERE e->>'documentId' = $1 AND (e->>'content' <> '' OR e->>'documentTitle' <> '')`,
+      ),
+    };
+  }
+
+  it("removes versions, file bytes, pages, chunks and scopes, and scrubs quoted snippets; other documents stay", async () => {
+    const chat = await createChat(userId, "selected", [finance, staff]);
+    expect(final(await run(chat, "What was Enterprise revenue in 2025?")).status).toBe("complete");
+    const before = await countFor(finance);
+    expect(before.chunks).toBeGreaterThan(0);
+    expect(before.snippets).toBeGreaterThan(0);
+
+    const app = createApp(testConfig(), log, { providers: { chat: chatModel, embedding } });
+    const res = await request(app).post("/api/auth/signup").send({ email: "deleter@example.com", password: "correct horse battery" });
+    const sid = (res.headers["set-cookie"] as unknown as string[]).find((c) => c.startsWith("sid="))?.split(";")[0] ?? "";
+    // Someone else's document: 404, and nothing changes.
+    await request(app).delete(`/api/docs/${finance}`).set("Cookie", sid).expect(404);
+    expect(await countFor(finance)).toEqual(before);
+
+    expect(await deleteDocument(userId, finance)).toBe(true);
+    expect(await countFor(finance)).toEqual({ documents: 0, versions: 0, pages: 0, chunks: 0, scopes: 0, snippets: 0 });
+    expect(await deleteDocument(userId, finance)).toBe(false);
+
+    // The thread stays, with the source shown as deleted; the other document is untouched.
+    const [, answer] = await listMessages(userId, chat.id);
+    expect(answer?.content).toContain("7,402");
+    const gone = answer?.sources.filter((s) => s.documentId === finance) ?? [];
+    expect(gone.length).toBeGreaterThan(0);
+    expect(gone.every((s) => s.deleted === true && s.content === "" && s.documentTitle === "")).toBe(true);
+    expect((await countFor(staff)).chunks).toBeGreaterThan(0);
+  });
+
+  it("an answer stored after its source's document was deleted stores no snippet", async () => {
+    const chat = await createChat(userId, "all", []);
+    chatModel.answer = (call) => {
+      // The document disappears while the answer is being written.
+      void deleteDocument(userId, finance);
+      return answerCiting("7,402", "Enterprise revenue in 2025 was 7,402")(call);
+    };
+    await run(chat, "What was Enterprise revenue in 2025?");
+    expect((await countFor(finance)).snippets).toBe(0);
+  });
+
+  it("DELETE /api/docs/:id answers 204 for the owner and 404 after", async () => {
+    const app = createApp(testConfig(), log, { providers: { chat: chatModel, embedding } });
+    const res = await request(app).post("/api/auth/signup").send({ email: "owner@example.com", password: "correct horse battery" });
+    const sid = (res.headers["set-cookie"] as unknown as string[]).find((c) => c.startsWith("sid="))?.split(";")[0] ?? "";
+    const me = await request(app).get("/api/auth/me").set("Cookie", sid);
+    userId = me.body.user.id as string;
+    const doc = await addDoc("mine", FINANCE);
+    await request(app).delete(`/api/docs/${doc}`).set("Cookie", sid).expect(204);
+    await request(app).get(`/api/docs/${doc}`).set("Cookie", sid).expect(404);
+    await request(app).delete(`/api/docs/${doc}`).set("Cookie", sid).expect(404);
+    await request(app).delete("/api/docs/not-a-uuid").set("Cookie", sid).expect(404);
+  });
+});

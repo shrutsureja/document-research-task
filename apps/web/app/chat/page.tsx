@@ -583,8 +583,10 @@ function AssistantMessage({
               className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 ${flagged === 0 ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-800"}`}
             >
               <span aria-hidden>{flagged === 0 ? "✓" : "!"}</span>
-              {flagged === 0
-                ? "Every sentence matched to its source"
+              {flagged === 0 && message.sources.some((s) => s.cited && s.deleted)
+                ? "Checked against its sources when written; a cited document has since been deleted"
+                : flagged === 0
+                  ? "Every sentence matched to its source"
                 : `${flagged} ${flagged === 1 ? "part" : "parts"} couldn't be matched to your documents (dotted underline)`}
             </span>
           )}
@@ -840,7 +842,9 @@ function SourceCard({
       <div className="flex items-start gap-2 border-b border-slate-100 px-3 py-2">
         <span className="mt-0.5 rounded bg-indigo-50 px-1.5 font-semibold text-indigo-700">{source.label.slice(1)}</span>
         <div className="min-w-0 flex-1">
-          <p className="truncate font-medium text-slate-800">{source.documentTitle}</p>
+          <p className="truncate font-medium text-slate-800">
+            {source.deleted ? <span className="italic text-slate-500">Deleted document</span> : source.documentTitle}
+          </p>
           <p className="text-slate-500">
             Version {source.versionNo} · page {source.pageNo} · {source.kind === "table" ? "table" : "text"} · match{" "}
             {source.similarity.toFixed(2)}
@@ -849,7 +853,7 @@ function SourceCard({
       </div>
       <div className="px-3 py-2">
         {source.deleted ? (
-          <p className="text-slate-500">Source deleted.</p>
+          <p className="text-slate-500">This document was deleted, so the passage is no longer stored.</p>
         ) : (
           <div className={`relative text-slate-700 ${long && !expanded ? "max-h-40 overflow-hidden" : ""}`}>
             {source.kind === "table" ? (

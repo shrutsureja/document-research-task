@@ -1,4 +1,4 @@
-import { getPool } from "../db/pool";
+import { getPool, withTransaction } from "../db/pool";
 
 /**
  * Documents. The pattern for all of data/: userId is the first argument and every query
@@ -41,10 +41,37 @@ export async function getDocument(userId: string, documentId: string): Promise<D
 }
 
 /** Returns false when there is no such document for this user. */
+/**
+ * Delete means gone (docs/data-lifecycle.md), in one transaction:
+ * 1. Delete the document. The cascade removes its versions (with the file bytes), pages,
+ *    chunks and embeddings, and its rows in chat scopes (chat_documents).
+ * 2. Scrub what chat history quoted from it: each stored source's text and title are
+ *    blanked and it is marked deleted. Questions and answers are the user's conversation
+ *    and stay.
+ * The delete runs first: it locks the row, so an answer being stored at the same moment
+ * (addMessage takes a key-share lock on the documents it cites) either finishes before
+ * the scrub, which then sees it, or sees the document gone and stores no snippet.
+ */
 export async function deleteDocument(userId: string, documentId: string): Promise<boolean> {
-  const { rowCount } = await getPool().query("DELETE FROM documents WHERE user_id = $1 AND id = $2", [
-    userId,
-    documentId,
-  ]);
-  return (rowCount ?? 0) > 0;
+  return withTransaction(async (client) => {
+    const { rowCount } = await client.query("DELETE FROM documents WHERE user_id = $1 AND id = $2", [
+      userId,
+      documentId,
+    ]);
+    if ((rowCount ?? 0) === 0) return false;
+    await client.query(
+      `UPDATE messages m
+          SET citations = (
+            SELECT jsonb_agg(
+                     CASE WHEN e->>'documentId' = $2
+                          THEN e || '{"content": "", "documentTitle": "", "deleted": true}'::jsonb
+                          ELSE e END
+                     ORDER BY ord)
+              FROM jsonb_array_elements(m.citations) WITH ORDINALITY AS t(e, ord))
+        WHERE m.user_id = $1
+          AND m.citations @> jsonb_build_array(jsonb_build_object('documentId', $2::text))`,
+      [userId, documentId],
+    );
+    return true;
+  });
 }

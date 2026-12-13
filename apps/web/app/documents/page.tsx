@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { MAX_UPLOAD_MB, type DocumentSummary, type PageList, type PageSummary, type PublicUser } from "@app/shared";
-import { ApiRequestError, getDocumentPages, getMe, listDocuments, logOut, uploadDocument } from "@/lib/api";
+import { ApiRequestError, deleteDocument, getDocumentPages, getMe, listDocuments, logOut, uploadDocument } from "@/lib/api";
 
 type State = { kind: "loading" } | { kind: "ready"; user: PublicUser } | { kind: "error"; message: string };
 
@@ -115,7 +115,7 @@ export default function DocumentsPage(): ReactNode {
           ) : (
             <ul className="space-y-3">
               {docs.map((doc) => (
-                <DocumentRow key={doc.id} doc={doc} />
+                <DocumentRow key={doc.id} doc={doc} onDeleted={refresh} />
               ))}
             </ul>
           )}
@@ -231,8 +231,29 @@ function progressLabel(doc: DocumentSummary): string | null {
   return `Reading pages: ${v.pagesDone} of ${v.pageCount}`;
 }
 
-function DocumentRow({ doc }: { doc: DocumentSummary }): ReactNode {
+function DocumentRow({ doc, onDeleted }: { doc: DocumentSummary; onDeleted: () => Promise<void> }): ReactNode {
   const v = doc.latest;
+  const confirmId = useId();
+  const [confirming, setConfirming] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (confirming) cancelRef.current?.focus();
+  }, [confirming]);
+
+  async function onDelete(): Promise<void> {
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await deleteDocument(doc.id);
+      await onDeleted();
+    } catch (err: unknown) {
+      setDeleteError(errorText(err, "Couldn't delete the document. Please try again."));
+      setDeleting(false);
+    }
+  }
   const status = v?.status ?? "queued";
   const progress = progressLabel(doc);
   const pct = v?.pageCount ? Math.round((v.pagesDone / v.pageCount) * 100) : 0;
@@ -246,8 +267,65 @@ function DocumentRow({ doc }: { doc: DocumentSummary }): ReactNode {
             {v?.pageCount ? ` · ${v.pageCount} ${v.pageCount === 1 ? "page" : "pages"}` : ""}
           </p>
         </div>
-        <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${STATUS_STYLE[status] ?? ""}`}>{status}</span>
+        <div className="flex items-center gap-2">
+          <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${STATUS_STYLE[status] ?? ""}`}>{status}</span>
+          {!confirming && (
+            <button
+              type="button"
+              onClick={() => setConfirming(true)}
+              aria-label={`Delete ${doc.title}`}
+              className="rounded-md px-2 py-1 text-xs text-slate-500 hover:bg-red-50 hover:text-red-700 focus-visible:outline-2 focus-visible:outline-red-600"
+            >
+              Delete
+            </button>
+          )}
+        </div>
       </div>
+      {confirming && (
+        <div
+          role="alertdialog"
+          aria-labelledby={`${confirmId}-t`}
+          aria-describedby={`${confirmId}-d`}
+          className="mt-3 rounded-md border border-red-200 bg-red-50 px-3 py-3 text-sm"
+          onKeyDown={(e) => {
+            if (e.key === "Escape" && !deleting) setConfirming(false);
+          }}
+        >
+          <p id={`${confirmId}-t`} className="font-medium text-red-900">
+            Delete “{doc.title}” permanently?
+          </p>
+          <p id={`${confirmId}-d`} className="mt-0.5 text-red-800">
+            This removes the file, every version, its pages and search data, and the passages quoted from it in your
+            chats. Chats keep your questions and answers, with its sources shown as deleted. This can&apos;t be undone.
+          </p>
+          {deleteError && (
+            <p role="alert" className="mt-2 text-red-700">
+              {deleteError}
+            </p>
+          )}
+          <div className="mt-3 flex gap-2">
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={() => {
+                void onDelete();
+              }}
+              className="rounded-md bg-red-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600"
+            >
+              {deleting ? "Deleting…" : "Delete permanently"}
+            </button>
+            <button
+              type="button"
+              ref={cancelRef}
+              disabled={deleting}
+              onClick={() => setConfirming(false)}
+              className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-blue-700"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
       {progress && (
         <div className="mt-3">
           <p className="mb-1 text-xs text-slate-600">{progress}</p>

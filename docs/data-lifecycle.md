@@ -28,7 +28,11 @@ Old chat messages that cited the replaced version keep their text, but their cit
 
 One transaction:
 1. Delete the document. The cascade removes all its versions, file bytes, pages, chunks and embeddings.
-2. Scrub the stored snippets in `messages.citations` that point to it. They show as "source deleted".
+2. Scrub the stored snippets in `messages.citations` that point to it: each source's text and document title are blanked and it is marked `deleted`. The sources panel shows it as "Deleted document".
+
+The delete runs before the scrub, so it holds the document's row lock. An answer being stored at the same moment takes a key-share lock on the documents it cites (`addMessage`). Either the answer is stored first and the scrub sees it, or the answer sees the document gone and stores its sources already scrubbed. A snippet can't slip in after the scrub.
+
+**API and UI:** `DELETE /api/docs/:id` returns 204, or 404 for an unknown id or another user's document. On the documents page, each document has a Delete button that opens an inline confirmation saying what will be removed and that it can't be undone; Escape or Cancel closes it. An answer whose cited document was deleted shows "Checked against its sources when written; a cited document has since been deleted".
 
 In a chat limited to selected documents, the deleted document drops out of the chat's scope by cascade (`chat_documents`). The thread stays readable with "source deleted" citations; new questions search only the scoped documents that remain, and if none remain the app says so instead of searching. Question and answer text, including the rewritten search query of a follow-up, is the user's conversation and stays; only the citation snippets are document content and are scrubbed.
 

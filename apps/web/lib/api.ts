@@ -93,6 +93,11 @@ export async function getDocumentPages(documentId: string): Promise<PageList> {
   return pageListSchema.parse(await (await request(`/docs/${encodeURIComponent(documentId)}/pages`)).json());
 }
 
+/** Deletes a document and everything derived from it. */
+export async function deleteDocument(documentId: string): Promise<void> {
+  await request(`/docs/${encodeURIComponent(documentId)}`, { method: "DELETE" });
+}
+
 export async function listChats(): Promise<ChatSummary[]> {
   return chatListSchema.parse(await (await request("/chats")).json()).chats;
 }

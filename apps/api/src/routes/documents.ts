@@ -1,3 +1,4 @@
+import { deleteDocument } from "../data/documents";
 import { createHash } from "node:crypto";
 import { Router, type RequestHandler } from "express";
 import multer, { MulterError } from "multer";
@@ -118,6 +119,15 @@ export function documentsRouter(onUploaded: () => void): Router {
     const pages = versionId ? await listPageSummaries(user.id, versionId) : [];
     const body: PageList = { versionId, pages };
     res.json(body);
+  });
+
+  /** Deletes the document and everything derived from it (docs/data-lifecycle.md). */
+  router.delete("/:id", async (req, res) => {
+    const user = currentUser(res);
+    const parsed = idParam.safeParse(req.params);
+    if (!parsed.success) throw notFound();
+    if (!(await deleteDocument(user.id, parsed.data.id))) throw notFound();
+    res.status(204).end();
   });
 
   return router;

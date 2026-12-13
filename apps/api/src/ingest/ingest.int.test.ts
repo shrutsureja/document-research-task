@@ -220,6 +220,43 @@ describe("worker recovery", () => {
   });
 });
 
+describe("similarity query over ingested chunks", () => {
+  it("finds a chunk by its own embedding, through the per-dimension HNSW index", async () => {
+    const { versionId } = await upload(fixture("two-page-table"));
+    await claim(versionId);
+    const embedding = new FakeEmbedding();
+    await processVersion(userId, versionId, deps({ embedding }));
+    const chunks = await listChunks(userId, versionId);
+    const target = chunks[1];
+    if (!target) throw new Error("expected chunks");
+    const [vector] = await embedding.embed([target.content]);
+    const query = `[${(vector ?? []).join(",")}]`;
+    const sql = `SELECT c.ordinal, 1 - (c.embedding::vector(8) <=> $2::vector(8)) AS similarity
+                   FROM chunks c JOIN documents d ON d.current_version_id = c.version_id AND d.user_id = c.user_id
+                  WHERE c.user_id = $1 AND c.embedding_dims = 8
+                  ORDER BY c.embedding::vector(8) <=> $2::vector(8) LIMIT 3`;
+    const { rows } = await useTestPool().query<{ ordinal: number; similarity: number }>(sql, [userId, query]);
+    expect(rows[0]?.ordinal).toBe(target.ordinal);
+    expect(rows[0]?.similarity).toBeCloseTo(1, 5);
+
+    // The index serves nearest-neighbour order on this dimension (forced, since the table is
+    // tiny). With the per-user filter the planner may instead use the user_id index and an
+    // exact sort, which is correct and cheap for one user's chunks (docs/table-extraction.md).
+    const client = await useTestPool().connect();
+    try {
+      await client.query("BEGIN; SET LOCAL enable_seqscan = off");
+      const plan = await client.query<{ "QUERY PLAN": string }>(
+        "EXPLAIN SELECT ordinal FROM chunks WHERE embedding_dims = 8 ORDER BY embedding::vector(8) <=> $1::vector(8) LIMIT 3",
+        [query],
+      );
+      expect(plan.rows.map((r) => r["QUERY PLAN"]).join("\n")).toContain(vectorIndexName(8));
+    } finally {
+      await client.query("ROLLBACK");
+      client.release();
+    }
+  });
+});
+
 describe("vector index", () => {
   it("creates one HNSW expression index per dimension, idempotently", async () => {
     await ensureVectorIndex(8, log);

@@ -72,6 +72,19 @@ describe("OpenAIChatProvider", () => {
     expect((err as ProviderError).code).toBe("upstream");
   });
 
+  it("an exhausted balance says so instead of 'try again later'", async () => {
+    const quota = new OpenAI.APIError(
+      429,
+      { type: "insufficient_quota", code: "credit_balance_exhausted", message: "raw vendor text" },
+      "raw vendor text",
+      new Headers(),
+    );
+    const client = { embeddings: { create: vi.fn().mockRejectedValue(quota) } } as unknown as OpenAIClient;
+    const err: unknown = await new OpenAIEmbeddingProvider(client, "m", 3).embed(["a"]).catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: "upstream", message: expect.stringMatching(/no remaining credit or quota/) as unknown });
+    expect((err as Error).message).not.toContain("raw vendor text");
+  });
+
   it.each([
     [429, /rate limit or quota exceeded \(429\)/],
     [401, /rejected the API key \(401\)\. Check OPENAI_API_KEY/],

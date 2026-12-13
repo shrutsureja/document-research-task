@@ -73,8 +73,17 @@ export function imageMediaType(image: Buffer): "image/png" | "image/jpeg" {
  * A user-readable message for an API error status, shared by the adapters. It names the
  * env var to check but never includes the key or the vendor's raw error text.
  */
-export function upstreamMessage(vendor: string, keyVar: string, status: number | undefined): string {
+export function upstreamMessage(
+  vendor: string,
+  keyVar: string,
+  status: number | undefined,
+  errorType?: string | null,
+): string {
   if (status === 401 || status === 403) return `${vendor} rejected the API key (${status}). Check ${keyVar}.`;
+  // An empty balance is not a rate limit: retrying later won't help until credit is added.
+  if (status === 429 && errorType === "insufficient_quota") {
+    return `${vendor} refused the request: the account has no remaining credit or quota (429). Add credit or raise the limit, then upload again.`;
+  }
   if (status === 429) {
     return `${vendor} refused the request: rate limit or quota exceeded (429). Try again later, or check the account's usage and billing.`;
   }

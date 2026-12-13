@@ -141,7 +141,7 @@ export class OpenAIEmbeddingProvider implements EmbeddingProvider {
 function toProviderError(err: unknown): ProviderError {
   if (err instanceof ProviderError) return err;
   if (err instanceof OpenAI.APIError) {
-    return new ProviderError("upstream", NAME, upstreamMessage("OpenAI", "OPENAI_API_KEY", err.status), { cause: err });
+    return new ProviderError("upstream", NAME, upstreamMessage("OpenAI", "OPENAI_API_KEY", err.status, err.type), { cause: err });
   }
   return new ProviderError("upstream", NAME, "OpenAI request failed.", { cause: err });
 }

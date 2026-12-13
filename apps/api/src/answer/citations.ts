@@ -7,11 +7,16 @@ import { extractNumbers } from "../ingest/numbers";
  * - it cites at least one source label, and every label is a source sent for this turn
  * - every number in it appears in one of the sources it cites
  * - enough of its content words appear in those sources
- * Headings and table header rows are structure, not claims, and aren't checked.
+ * Headings, table header rows and short lead-in lines ("Costs by volume:") are structure,
+ * not claims, and aren't checked. A sentence without its own label is checked against the
+ * labels of the nearest labelled sentence in the same paragraph (or, before a table, the
+ * paragraph above it): the numbers and wording must still be in those sources.
  */
 export const MIN_WORD_OVERLAP = 0.5;
 /** Units with fewer content words than this skip the overlap check (labels and numbers still apply). */
 const MIN_WORDS_FOR_OVERLAP = 3;
+/** A lead-in line: ends with a colon, no label, no number, at most this many words. */
+const LEAD_IN_MAX_WORDS = 12;
 
 const LABEL_RE = /\[(S\d+)\]/g;
 const LIST_RE = /^\s*(?:[-*+]|\d+[.)])\s+/;
@@ -122,7 +127,43 @@ function parseUnits(answer: string): Unit[] {
     i++;
   }
   flushPara();
+  // A short unlabelled line ending in ":" that introduces a list or table is structure.
+  for (const [k, u] of units.entries()) {
+    const next = units[k + 1];
+    const last = next === undefined || next.blockIndex !== u.blockIndex;
+    if (
+      u.block === "paragraph" &&
+      last &&
+      next !== undefined &&
+      (next.block === "list" || next.block === "table") &&
+      isLeadIn(u.text)
+    ) {
+      u.checked = false;
+    }
+  }
   return units;
+}
+
+function isLeadIn(text: string): boolean {
+  const t = text.replace(/\*\*/g, "").trim();
+  return (
+    t.endsWith(":") &&
+    labelsIn(t).length === 0 &&
+    extractNumbers(t).length === 0 &&
+    t.split(/\s+/).length <= LEAD_IN_MAX_WORDS
+  );
+}
+
+/** Labels of the nearest labelled sentence in the same paragraph: the next one first, then the previous. */
+function paragraphLabels(units: Unit[], k: number): string[] {
+  const block = units[k]?.blockIndex;
+  for (const step of [1, -1]) {
+    for (let j = k + step; j >= 0 && j < units.length && units[j]?.blockIndex === block; j += step) {
+      const labels = labelsIn(units[j]?.text ?? "");
+      if (labels.length > 0) return labels;
+    }
+  }
+  return [];
 }
 
 export interface CheckResult {
@@ -137,9 +178,10 @@ export function checkAnswer(answer: string, sources: Map<string, string>): Check
   const units = parseUnits(answer);
   // Table rows rarely carry their own labels: they take the labels of the sentence just before the table.
   let lastLabels: string[] = [];
-  const segments: Segment[] = units.map((u) => {
+  const segments: Segment[] = units.map((u, k) => {
     let labels = labelsIn(u.text);
     if (u.block === "table" && labels.length === 0) labels = lastLabels;
+    if (u.block === "paragraph" && labels.length === 0 && u.checked) labels = paragraphLabels(units, k);
     if (u.block === "paragraph" || u.block === "list") lastLabels = labels.length > 0 ? labels : lastLabels;
     if (!u.checked) return { text: u.text, block: u.block, blockIndex: u.blockIndex, supported: null, labels, reasons: [] };
 

@@ -34,7 +34,7 @@ describe("checkAnswer", () => {
   });
 
   it("flags a sentence without a label, and a label that wasn't sent", () => {
-    const r = checkAnswer("Enterprise revenue was 7,402. Consumer revenue was 4,655 [S9].", sources);
+    const r = checkAnswer("Enterprise revenue was 7,402.\n\nConsumer revenue was 4,655 [S9].", sources);
     expect(r.segments.map((s) => s.reasons[0])).toEqual(["cites no source", "cites a source that wasn't provided"]);
     expect(r.supportedCount).toBe(0);
   });
@@ -72,6 +72,25 @@ describe("checkAnswer", () => {
       ["table", null],
       ["table", true],
     ]);
+  });
+
+  it("a short lead-in line before a list or table isn't a claim and isn't checked", () => {
+    const r = checkAnswer("**Revenue by segment:**\n\n- Consumer revenue in 2025 was 4,655 [S1].", sources);
+    expect(r.segments.map((s) => s.supported)).toEqual([null, true]);
+    // A lead-in with a number in it is a claim.
+    const n = checkAnswer("Revenue in 2025 was 9,999:\n\n- Consumer revenue in 2025 was 4,655 [S1].", sources);
+    expect(n.segments[0]?.supported).toBe(false);
+    // A colon line with no list after it is still checked.
+    expect(checkAnswer("Here is the answer:", sources).segments[0]?.supported).toBe(false);
+  });
+
+  it("an unlabelled sentence is checked against its paragraph's labels, and must still match them", () => {
+    const ok = checkAnswer("Enterprise revenue in 2025 was 7,402. Consumer revenue in 2025 was 4,655 [S1].", sources);
+    expect(ok.segments.map((s) => s.supported)).toEqual([true, true]);
+    const wrong = checkAnswer("Enterprise revenue in 2025 was 9,100. Consumer revenue in 2025 was 4,655 [S1].", sources);
+    expect(wrong.segments[0]?.reasons.join()).toMatch(/numbers not in the cited source: 9100/);
+    const offTopic = checkAnswer("The company plans to open offices in Lisbon soon. Consumer revenue was 4,655 [S1].", sources);
+    expect(offTopic.segments[0]?.reasons).toContain("wording doesn't match the cited source");
   });
 
   it("an answer that only says the documents don't cover it has no supported sentence", () => {

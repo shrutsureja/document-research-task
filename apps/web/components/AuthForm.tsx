@@ -60,7 +60,7 @@ export function AuthForm({ mode, submit }: Props): ReactNode {
             required
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            className="w-full rounded-md border border-slate-300 px-3 py-2 outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+            className="w-full rounded-md border border-slate-300 px-3 py-2 outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
           />
         </div>
         <div>
@@ -76,7 +76,7 @@ export function AuthForm({ mode, submit }: Props): ReactNode {
             aria-describedby={isLogin ? undefined : `${id}-password-hint`}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            className="w-full rounded-md border border-slate-300 px-3 py-2 outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+            className="w-full rounded-md border border-slate-300 px-3 py-2 outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
           />
           {!isLogin && (
             <p id={`${id}-password-hint`} className="mt-1 text-xs text-slate-500">
@@ -92,14 +92,14 @@ export function AuthForm({ mode, submit }: Props): ReactNode {
         <button
           type="submit"
           disabled={busy}
-          className="w-full rounded-md bg-blue-700 px-3 py-2 font-medium text-white hover:bg-blue-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 disabled:opacity-60"
+          className="w-full rounded-md bg-indigo-600 px-3 py-2 font-medium text-white hover:bg-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:opacity-60"
         >
           {busy ? "Please wait…" : isLogin ? "Sign in" : "Create account"}
         </button>
       </form>
       <p className="mt-4 text-center text-sm text-slate-600">
         {isLogin ? "No account yet? " : "Already have an account? "}
-        <Link href={isLogin ? "/signup/" : "/login/"} className="font-medium text-blue-700 underline">
+        <Link href={isLogin ? "/signup/" : "/login/"} className="font-medium text-indigo-700 underline">
           {isLogin ? "Create one" : "Sign in"}
         </Link>
       </p>

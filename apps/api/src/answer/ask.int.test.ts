@@ -3,7 +3,7 @@ import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { AskEvent } from "@app/shared";
 import { createApp } from "../app";
-import { createChat, getChat, listMessages, type ChatRow } from "../data/chats";
+import { ChatGoneError, createChat, deleteChat, getChat, listMessages, type ChatRow } from "../data/chats";
 import { deleteDocument } from "../data/documents";
 import { createUser } from "../data/users";
 import { createUploadedDocument } from "../data/versions";
@@ -354,5 +354,53 @@ describe("delete means gone", () => {
     await request(app).get(`/api/docs/${doc}`).set("Cookie", sid).expect(404);
     await request(app).delete(`/api/docs/${doc}`).set("Cookie", sid).expect(404);
     await request(app).delete("/api/docs/not-a-uuid").set("Cookie", sid).expect(404);
+  });
+});
+
+describe("delete a chat", () => {
+  it("removes the chat, its messages and scope rows; another user gets 404; the documents stay", async () => {
+    const chat = await createChat(userId, "selected", [finance, staff]);
+    await run(chat, "What was Enterprise revenue in 2025?");
+    const app = createApp(testConfig(), log, { providers: { chat: chatModel, embedding } });
+    const signUp = async (email: string): Promise<string> => {
+      const res = await request(app).post("/api/auth/signup").send({ email, password: "correct horse battery" });
+      return (res.headers["set-cookie"] as unknown as string[]).find((c) => c.startsWith("sid="))?.split(";")[0] ?? "";
+    };
+    const other = await signUp("other-chat@example.com");
+    await request(app).delete(`/api/chats/${chat.id}`).set("Cookie", other).expect(404);
+    expect(await listMessages(userId, chat.id)).toHaveLength(2);
+
+    expect(await deleteChat(userId, chat.id)).toBe(true);
+    const count = async (sql: string): Promise<string | undefined> =>
+      (await useTestPool().query<{ n: string }>(sql, [chat.id])).rows[0]?.n;
+    expect(await count("SELECT count(*) AS n FROM chats WHERE id = $1")).toBe("0");
+    expect(await count("SELECT count(*) AS n FROM messages WHERE chat_id = $1")).toBe("0");
+    expect(await count("SELECT count(*) AS n FROM chat_documents WHERE chat_id = $1")).toBe("0");
+    expect(await deleteChat(userId, chat.id)).toBe(false);
+    const { rows } = await useTestPool().query<{ n: string }>("SELECT count(*) AS n FROM documents WHERE user_id = $1", [userId]);
+    expect(rows[0]?.n).toBe("2");
+  });
+
+  it("a chat deleted while an answer is being written stops quietly and stores nothing", async () => {
+    const chat = await createChat(userId, "all", []);
+    chatModel.answer = (call) => {
+      void deleteChat(userId, chat.id);
+      return answerCiting("7,402", "Enterprise revenue in 2025 was 7,402")(call);
+    };
+    await expect(run(chat, "What was Enterprise revenue in 2025?")).rejects.toBeInstanceOf(ChatGoneError);
+    const { rows } = await useTestPool().query<{ n: string }>("SELECT count(*) AS n FROM messages WHERE chat_id = $1", [chat.id]);
+    expect(rows[0]?.n).toBe("0");
+  });
+
+  it("DELETE /api/chats/:id answers 204 for the owner, then 404", async () => {
+    const app = createApp(testConfig(), log, { providers: { chat: chatModel, embedding } });
+    const res = await request(app).post("/api/auth/signup").send({ email: "chat-owner@example.com", password: "correct horse battery" });
+    const sid = (res.headers["set-cookie"] as unknown as string[]).find((c) => c.startsWith("sid="))?.split(";")[0] ?? "";
+    const created = await request(app).post("/api/chats").set("Cookie", sid).send({ scope: "all" }).expect(201);
+    const id = created.body.chat.id as string;
+    await request(app).delete(`/api/chats/${id}`).set("Cookie", sid).expect(204);
+    await request(app).get(`/api/chats/${id}`).set("Cookie", sid).expect(404);
+    await request(app).delete(`/api/chats/${id}`).set("Cookie", sid).expect(404);
+    expect((await request(app).get("/api/chats").set("Cookie", sid)).body.chats).toEqual([]);
   });
 });

@@ -15,10 +15,10 @@ import {
   type ReactNode,
 } from "react";
 import type { ChatSummary, DocumentSummary, Message, PublicUser, Segment, Source } from "@app/shared";
+import { AppHeader, FOCUS } from "@/components/AppHeader";
 import { InlineMarkdown, Markdown } from "@/components/Markdown";
-import { ApiRequestError, askQuestion, createChat, getChat, getMe, listChats, listDocuments } from "@/lib/api";
+import { ApiRequestError, askQuestion, createChat, deleteChat, getChat, getMe, listChats, listDocuments } from "@/lib/api";
 
-const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600";
 
 function errorText(err: unknown, fallback: string): string {
   return err instanceof ApiRequestError ? err.message : fallback;
@@ -43,7 +43,9 @@ export default function ChatPage(): ReactNode {
 
 function ChatApp(): ReactNode {
   const router = useRouter();
-  const chatId = useSearchParams().get("id");
+  const params = useSearchParams();
+  const chatId = params.get("id");
+  const preselect = params.get("doc");
   const [user, setUser] = useState<PublicUser | null>(null);
   const [chats, setChats] = useState<ChatSummary[]>([]);
 
@@ -73,23 +75,7 @@ function ChatApp(): ReactNode {
   return (
     // A fixed-height shell: only the thread scrolls, so the question box is always visible.
     <div className="flex h-dvh flex-col overflow-hidden bg-slate-50">
-      <header className="flex h-14 shrink-0 items-center justify-between border-b border-slate-200 bg-white px-5">
-        <span className="flex items-center gap-2 font-semibold tracking-tight">
-          <span aria-hidden className="grid size-7 place-items-center rounded-lg bg-indigo-600 text-sm text-white">
-            D
-          </span>
-          Document research
-        </span>
-        <nav aria-label="Main" className="flex items-center gap-1 text-sm">
-          <span className="rounded-md bg-slate-100 px-3 py-1.5 font-medium text-slate-900" aria-current="page">
-            Chat
-          </span>
-          <Link href="/documents/" className={`rounded-md px-3 py-1.5 text-slate-600 hover:bg-slate-100 ${FOCUS}`}>
-            Documents
-          </Link>
-          <span className="ml-3 hidden text-xs text-slate-500 sm:inline">{user.email}</span>
-        </nav>
-      </header>
+      <AppHeader email={user.email} page="chat" />
       <div className="flex min-h-0 flex-1">
         <aside aria-label="Chats" className="hidden w-64 shrink-0 flex-col border-r border-slate-200 bg-white md:flex">
           <div className="p-3">
@@ -106,34 +92,24 @@ function ChatApp(): ReactNode {
           <p className="px-4 pb-1 text-xs font-medium uppercase tracking-wide text-slate-400">Recent</p>
           <ul className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2 pb-3 text-sm">
             {chats.length === 0 && <li className="px-2 py-1 text-slate-500">No chats yet.</li>}
-            {chats.map((c) => {
-              const active = c.id === chatId;
-              return (
-                <li key={c.id}>
-                  <Link
-                    href={`/chat/?id=${c.id}`}
-                    aria-current={active ? "page" : undefined}
-                    className={`block rounded-md px-2 py-1.5 ${active ? "bg-indigo-50 text-indigo-900" : "text-slate-700 hover:bg-slate-100"} ${FOCUS}`}
-                  >
-                    <span className="block truncate">{c.title || "New chat"}</span>
-                    <span className="flex justify-between gap-2 text-xs text-slate-500">
-                      <span className="truncate">
-                        {c.scope === "all"
-                          ? "All documents"
-                          : `${c.documents.length} document${c.documents.length === 1 ? "" : "s"}`}
-                      </span>
-                      <span className="shrink-0">{when(c.updatedAt)}</span>
-                    </span>
-                  </Link>
-                </li>
-              );
-            })}
+            {chats.map((c) => (
+              <ChatListItem
+                key={c.id}
+                chat={c}
+                active={c.id === chatId}
+                onDeleted={async () => {
+                  await refreshChats();
+                  if (c.id === chatId) router.push("/chat/");
+                }}
+              />
+            ))}
           </ul>
         </aside>
         {chatId ? (
           <ChatThread key={chatId} chatId={chatId} onChanged={refreshChats} />
         ) : (
           <NewChat
+            preselect={preselect}
             onCreated={(id) => {
               void refreshChats();
               router.push(`/chat/?id=${id}`);
@@ -145,11 +121,116 @@ function ChatApp(): ReactNode {
   );
 }
 
-function NewChat({ onCreated }: { onCreated: (id: string) => void }): ReactNode {
+function ChatListItem({
+  chat: c,
+  active,
+  onDeleted,
+}: {
+  chat: ChatSummary;
+  active: boolean;
+  onDeleted: () => Promise<void>;
+}): ReactNode {
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const titleId = useId();
+
+  useEffect(() => {
+    if (confirming) cancelRef.current?.focus();
+  }, [confirming]);
+
+  async function onDelete(): Promise<void> {
+    setBusy(true);
+    setError(null);
+    try {
+      await deleteChat(c.id);
+      await onDeleted();
+    } catch (err: unknown) {
+      setError(errorText(err, "Couldn't delete the chat."));
+      setBusy(false);
+    }
+  }
+
+  if (confirming) {
+    return (
+      <li
+        role="alertdialog"
+        aria-labelledby={titleId}
+        className="rounded-md border border-red-200 bg-red-50 px-2 py-2 text-xs"
+        onKeyDown={(e) => {
+          if (e.key === "Escape" && !busy) setConfirming(false);
+        }}
+      >
+        <p id={titleId} className="text-red-900">
+          Delete this chat and all its messages? This can&apos;t be undone.
+        </p>
+        {error && (
+          <p role="alert" className="mt-1 text-red-700">
+            {error}
+          </p>
+        )}
+        <div className="mt-2 flex gap-1.5">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              void onDelete();
+            }}
+            className="rounded bg-red-600 px-2 py-1 font-medium text-white hover:bg-red-700 disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600"
+          >
+            {busy ? "Deleting…" : "Delete"}
+          </button>
+          <button
+            type="button"
+            ref={cancelRef}
+            disabled={busy}
+            onClick={() => setConfirming(false)}
+            className={`rounded border border-slate-200 bg-white px-2 py-1 hover:bg-slate-50 ${FOCUS}`}
+          >
+            Cancel
+          </button>
+        </div>
+      </li>
+    );
+  }
+
+  return (
+    <li className="group relative">
+      <Link
+        href={`/chat/?id=${c.id}`}
+        aria-current={active ? "page" : undefined}
+        className={`block rounded-md py-1.5 pr-8 pl-2 ${active ? "bg-indigo-50 text-indigo-900" : "text-slate-700 hover:bg-slate-100"} ${FOCUS}`}
+      >
+        <span className="block truncate">{c.title || "New chat"}</span>
+        <span className="flex justify-between gap-2 text-xs text-slate-500">
+          <span className="truncate">
+            {c.scope === "all" ? "All documents" : `${c.documents.length} document${c.documents.length === 1 ? "" : "s"}`}
+          </span>
+          <span className="shrink-0">{when(c.updatedAt)}</span>
+        </span>
+      </Link>
+      <button
+        type="button"
+        onClick={() => setConfirming(true)}
+        aria-label={`Delete chat: ${c.title || "New chat"}`}
+        title="Delete chat"
+        className={`absolute top-1.5 right-1.5 grid size-6 place-items-center rounded text-slate-400 hover:bg-red-50 hover:text-red-600 ${active ? "" : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100"} ${FOCUS}`}
+      >
+        <svg aria-hidden viewBox="0 0 20 20" className="size-3.5" fill="currentColor">
+          <path d="M8.75 1A2.75 2.75 0 0 0 6 3.75v.44c-.8.08-1.58.17-2.37.29a.75.75 0 1 0 .23 1.48l.15-.02.84 10.44A2.75 2.75 0 0 0 7.59 19h4.82a2.75 2.75 0 0 0 2.74-2.62l.84-10.44.15.02a.75.75 0 1 0 .23-1.48A41 41 0 0 0 14 4.19v-.44A2.75 2.75 0 0 0 11.25 1h-2.5ZM10 4c.84 0 1.67.02 2.5.06v-.31c0-.69-.56-1.25-1.25-1.25h-2.5c-.69 0-1.25.56-1.25 1.25v.31C8.33 4.02 9.16 4 10 4ZM8.58 7.72a.75.75 0 0 0-1.5.06l.3 7.5a.75.75 0 1 0 1.5-.06l-.3-7.5Zm4.34.06a.75.75 0 1 0-1.5-.06l-.3 7.5a.75.75 0 1 0 1.5.06l.3-7.5Z" />
+        </svg>
+      </button>
+    </li>
+  );
+}
+
+function NewChat({ preselect, onCreated }: { preselect: string | null; onCreated: (id: string) => void }): ReactNode {
   const id = useId();
   const [docs, setDocs] = useState<DocumentSummary[] | null>(null);
-  const [scope, setScope] = useState<"all" | "selected">("all");
-  const [selected, setSelected] = useState<Set<string>>(new Set());
+  // "Ask about this document" on the documents page opens this with that document picked.
+  const [scope, setScope] = useState<"all" | "selected">(preselect ? "selected" : "all");
+  const [selected, setSelected] = useState<Set<string>>(new Set(preselect ? [preselect] : []));
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 

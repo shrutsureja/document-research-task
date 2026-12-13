@@ -3,7 +3,7 @@ import { z } from "zod";
 import { askSchema, createChatSchema, type AskEvent, type ChatSummary } from "@app/shared";
 import { ask, toMessage, type AskDeps } from "../answer/ask";
 import { currentUser, requireUser } from "../auth/middleware";
-import { createChat, getChat, listChats, listMessages, UnknownDocumentError, type ChatRow } from "../data/chats";
+import { ChatGoneError, createChat, deleteChat, getChat, listChats, listMessages, UnknownDocumentError, type ChatRow } from "../data/chats";
 import { notFound } from "../http/errors";
 
 /**
@@ -76,9 +76,21 @@ export function chatsRouter(deps: AskDeps): Router {
     // shows it on reload.
     try {
       await ask(user.id, chat, question, deps, send);
+    } catch (err: unknown) {
+      // Deleted mid-answer by its owner: nothing to store or show.
+      if (!(err instanceof ChatGoneError)) throw err;
     } finally {
       res.end();
     }
+  });
+
+  /** Deletes a chat with all its messages. */
+  router.delete("/:id", async (req, res) => {
+    const user = currentUser(res);
+    const parsed = idParam.safeParse(req.params);
+    if (!parsed.success) throw notFound();
+    if (!(await deleteChat(user.id, parsed.data.id))) throw notFound();
+    res.status(204).end();
   });
 
   return router;

@@ -1,6 +1,7 @@
 import type { AskEvent, Message, Source } from "@app/shared";
 import {
   addMessage,
+  ChatGoneError,
   chatScopeDocumentIds,
   listMessages,
   type ChatRow,
@@ -147,6 +148,7 @@ export async function ask(
     }
     await finish({ status: "complete", content: answer, sources: marked, segments: check.segments });
   } catch (err: unknown) {
+    if (err instanceof ChatGoneError) throw err;
     if (err instanceof ProviderError || err instanceof RewriteError) {
       log.warn(
         { code: err instanceof ProviderError ? err.code : "rewrite", ...providerErrorLog(err) },

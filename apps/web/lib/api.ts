@@ -107,6 +107,11 @@ export async function deleteDocument(documentId: string): Promise<void> {
   await request(`/docs/${encodeURIComponent(documentId)}`, { method: "DELETE" });
 }
 
+/** Deletes a chat and all its messages. */
+export async function deleteChat(chatId: string): Promise<void> {
+  await request(`/chats/${encodeURIComponent(chatId)}`, { method: "DELETE" });
+}
+
 export async function listChats(): Promise<ChatSummary[]> {
   return chatListSchema.parse(await (await request("/chats")).json()).chats;
 }

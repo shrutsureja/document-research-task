@@ -116,6 +116,20 @@ export interface NewMessage {
   segments?: Segment[] | null;
 }
 
+/** The chat was deleted (by its owner) while a question in it was being answered. */
+export class ChatGoneError extends Error {
+  constructor() {
+    super("chat deleted");
+    this.name = "ChatGoneError";
+  }
+}
+
+/** Deletes a chat; its messages and scope rows go by cascade. False when it isn't the user's. */
+export async function deleteChat(userId: string, chatId: string): Promise<boolean> {
+  const { rowCount } = await getPool().query("DELETE FROM chats WHERE user_id = $1 AND id = $2", [userId, chatId]);
+  return (rowCount ?? 0) > 0;
+}
+
 export async function addMessage(userId: string, chatId: string, message: NewMessage): Promise<MessageRow> {
   return withTransaction(async (client) => {
     // The documents may have changed while this answer was being written. A source whose
@@ -160,5 +174,8 @@ export async function addMessage(userId: string, chatId: string, message: NewMes
     const row = rows[0];
     if (!row) throw new Error("insert returned no row");
     return row;
+  }).catch((err: unknown) => {
+    if (typeof err === "object" && err !== null && "code" in err && err.code === "23503") throw new ChatGoneError();
+    throw err;
   });
 }

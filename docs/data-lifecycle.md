@@ -47,6 +47,10 @@ Because file bytes live in Postgres, there is no file on disk left behind. Postg
 
 **What we can't delete:** copies a model provider keeps under its own retention policy. The README says so plainly.
 
+## Deleting a chat
+
+`DELETE /api/chats/:id` (204, or 404 for an unknown id or another user's chat) deletes the chat row. The cascade removes its messages, with their stored citations and checks, and its scope rows (`chat_documents`). Documents are untouched. If an answer is still being written when the chat goes, storing it fails the foreign key, which becomes `ChatGoneError`: the stream just ends, and nothing is stored or logged as an error. In the chat list, each chat has a delete control (on hover or focus, always shown for the open chat) with an inline "Delete this chat and all its messages? This can't be undone." confirmation.
+
 ## Accounts
 
 Deleting the account removes the user row, and everything above cascades from it.

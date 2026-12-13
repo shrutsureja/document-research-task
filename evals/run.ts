@@ -5,7 +5,8 @@
  *   pnpm eval --provider anthropic --sweep    the same, then the gate 1 cutoff sweep over this run
  *   pnpm eval --replay <results.json> [--cutoff 0.3]   regrade a saved run (no app, no model calls)
  *
- * Options: --url (default http://localhost:8080). The app's own config decides the models
+ * Options: --url (default http://localhost:8080); --pace <seconds> waits between questions,
+ * for free-tier keys with low per-minute limits (e.g. --pace 6 on a free Gemini key). The app's own config decides the models
  * and the cutoff; --provider only names the results file. For a sweep, run the app with
  * SIMILARITY_CUTOFF=0 so gate 1 refuses nothing and every question reaches the model.
  *
@@ -36,6 +37,7 @@ const READY_TIMEOUT_MS = 300_000;
 const { values: args } = parseArgs({
   options: {
     url: { type: "string", default: "http://localhost:8080" },
+    pace: { type: "string", default: "0" },
     provider: { type: "string" },
     sweep: { type: "boolean", default: false },
     replay: { type: "string" },
@@ -107,6 +109,8 @@ async function ask(client: Client, chatId: string, question: string): Promise<Me
   throw new Error("the answer stream ended without a final message");
 }
 
+const paceMs = z.coerce.number().min(0).max(120).parse(args.pace) * 1000;
+
 async function run(): Promise<{ outcomes: Outcome[]; seconds: number }> {
   const started = Date.now();
   const client = new Client(args.url);
@@ -135,6 +139,7 @@ async function run(): Promise<{ outcomes: Outcome[]; seconds: number }> {
       body: JSON.stringify(scopeBody(c, ids)),
     });
     for (const turn of c.turns) {
+      if (paceMs > 0) await new Promise((r) => setTimeout(r, paceMs));
       const message = await ask(client, chat.chat.id, turn.question);
       const outcome = grade(turn, message, docOf);
       outcomes.push(outcome);

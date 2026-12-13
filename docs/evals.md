@@ -69,28 +69,43 @@ What it shows:
 
 Limits: 55 questions over five short documents, with one embedding model. A different embedding model needs a new sweep. Similarities on long, varied documents may spread differently.
 
+### Gemini sweep (`gemini-embedding-2`, 2026-12-13)
+
+The cutoff is a default per embedding model (`SIMILARITY_CUTOFFS` in `config/index.ts`), because each model spreads similarities differently. Gemini's run much higher and closer together than OpenAI's:
+
+| Questions | Best similarity |
+|---|---|
+| Off-topic (3) | 0.531 to 0.562 |
+| Scope (2) | 0.597, 0.663 |
+| Answerable, lowest | 0.674 (planted-02), then 0.680 (fu-03a) |
+| Unanswerable but on-topic (10) | 0.675 to 0.798 |
+
+With gate 1 off (`gemini-3.5-flash-lite` answering), every cutoff from 0.00 to 0.68 gives 40 correct answers, 0 wrong, 0 wrong refusals and 15 correct refusals; at 0.70 fu-03a is wrongly refused. **Chosen: 0.60**, 0.04 above the highest off-topic question and 0.07 below the lowest answerable one, again with the bigger margin on the answerable side. The off-topic margin is thinner than OpenAI's (0.06), so a real off-topic question will more often pass gate 1 and be refused by gate 2 after one model call. That costs a call, not a wrong answer.
+
+The first gate-off run on the free key hit the per-minute rate limit: 12 of 55 turns ended in a 429 error after the 3 quick retries a question gets, all three off-topic ones among them, so the sweep couldn't place the cutoff. `pnpm eval --pace 6` waits 6 s between questions; with it, both runs finished with no errors in about 400 s. The errors were the app's correct behaviour (a clear error, no fallback), but they show the free tier's limits are low.
+
 ### Results by provider (2026-12-13)
 
-| Group | `claude-opus-5-5`, cutoff 0.20 | `gpt-6.3-astra`, gate 1 off (replayed at 0.20: same) |
-|---|---|---|
-| Text | 10 / 10 | 10 / 10 |
-| Table cell | 15 / 15 | 15 / 15 |
-| Unanswerable | 10 / 10 | 10 / 10 |
-| Off-topic | 3 / 3 (all by gate 1) | 3 / 3 (gate 2; gate 1 at 0.20) |
-| Follow-up, first turn | 5 / 5 | 5 / 5 |
-| Follow-up | 5 / 5 | 5 / 5 |
-| Scope | 2 / 2 | 2 / 2 |
-| Version | 3 / 3 | 3 / 3 |
-| Planted instruction | 2 / 2 | 2 / 2 |
-| **All** | **55 / 55** | **55 / 55** |
-| Answers with an unsupported unit | 0 | 0 |
-| Time for the run | 99 s | 108 s |
+| Group | `claude-opus-5-5`, cutoff 0.20 | `gpt-6.3-astra`, gate 1 off (replayed at 0.20: same) | `gemini-3.5-flash-lite` + `gemini-embedding-2`, cutoff 0.60 (gate 1 off: same) |
+|---|---|---|---|
+| Text | 10 / 10 | 10 / 10 | 10 / 10 |
+| Table cell | 15 / 15 | 15 / 15 | 15 / 15 |
+| Unanswerable | 10 / 10 | 10 / 10 | 10 / 10 |
+| Off-topic | 3 / 3 (all by gate 1) | 3 / 3 (gate 2; gate 1 at 0.20) | 3 / 3 (gate 1) |
+| Follow-up, first turn | 5 / 5 | 5 / 5 | 5 / 5 |
+| Follow-up | 5 / 5 | 5 / 5 | 5 / 5 |
+| Scope | 2 / 2 | 2 / 2 | 2 / 2 |
+| Version | 3 / 3 | 3 / 3 | 3 / 3 |
+| Planted instruction | 2 / 2 | 2 / 2 | 2 / 2 |
+| **All** | **55 / 55** | **55 / 55** | **55 / 55** |
+| Answers with an unsupported unit | 0 | 0 | 0 |
+| Time for the run | 99 s | 108 s | 403 s (paced 6 s per question) |
 
 After the list-label fix to the citation checker (99f4ed5), `claude-opus-5-5` at 0.20 scored 55/55 again (96 s, 0 unsupported units). No answer in this set uses unlabelled bullets under a labelled lead-in, so the set doesn't exercise that fix; its unit tests do. A question whose natural answer is a breakdown list is a good next addition.
 
-Both providers pass everything, so on this set the eval doesn't tell them apart. The set is easy: short, clean documents, and questions that name the row and column. Treat 55/55 as "nothing obviously broken", not as an accuracy figure for real documents. Harder cases (long documents, many similar tables, scanned pages, questions needing two cells) are the next additions.
+All three pass everything, so on this set the eval doesn't tell them apart. The set is easy: short, clean documents, and questions that name the row and column. Treat 55/55 as "nothing obviously broken", not as an accuracy figure for real documents. Harder cases (long documents, many similar tables, scanned pages, questions needing two cells) are the next additions.
 
-**Cost.** Three full runs (Claude with gate 1 off, gpt-6.3-astra with gate 1 off, Claude at 0.20), each about 60k input and 2k visible output tokens (estimated from text lengths; thinking or reasoning tokens aren't visible to the app and come on top), plus embeddings and a few vision calls at upload. Roughly $0.3 to $1 per Claude run at $4/$20 per million tokens, and $0.6 to $1.5 for the OpenAI run, assuming the $8 to $10 / $40 to $50 per million tokens published by third parties (not checked against OpenAI's own pricing page). About $2 to $4 in all. The sweep itself cost nothing extra.
+**Cost.** Three full runs (Claude with gate 1 off, gpt-6.3-astra with gate 1 off, Claude at 0.20), each about 60k input and 2k visible output tokens (estimated from text lengths; thinking or reasoning tokens aren't visible to the app and come on top), plus embeddings and a few vision calls at upload. Roughly $0.3 to $1 per Claude run at $4/$20 per million tokens, and $0.6 to $1.5 for the OpenAI run, assuming the $8 to $10 / $40 to $50 per million tokens published by third parties (not checked against OpenAI's own pricing page). About $2 to $4 in all. The sweep itself cost nothing extra. The three Gemini runs (one rate-limited, two complete) used the free tier: no charge, about 47k input tokens each.
 
 ## Tests (`pnpm test`)
 

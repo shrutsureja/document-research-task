@@ -53,7 +53,8 @@ describe("loadConfig", () => {
   });
 
   it("with only a Gemini key, chat, vision and embeddings default to Gemini", () => {
-    const c = loadConfig({ ...base, GEMINI_API_KEY: "test-gemini-key", SIMILARITY_CUTOFF: "0.3" });
+    const c = loadConfig({ ...base, GEMINI_API_KEY: "test-gemini-key" });
+    expect(c.answer.similarityCutoff).toBe(0.6);
     expect(c.llm.provider).toBe("gemini");
     expect(c.vision.provider).toBe("gemini");
     expect(c.embedding).toEqual({ provider: "gemini", model: "gemini-embedding-2", dims: 1536 });

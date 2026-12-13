@@ -28,6 +28,8 @@ export const DEFAULT_EMBEDDING_MODEL: Record<EmbeddingProviderName, string> = {
  */
 export const SIMILARITY_CUTOFFS: Record<string, number> = {
   "text-embedding-3-small": 0.2,
+  // Gemini similarities run higher: off-topic 0.53-0.56, lowest answerable 0.67 (docs/evals.md).
+  "gemini-embedding-2": 0.6,
 };
 
 const optionalString = z

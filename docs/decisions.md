@@ -52,6 +52,12 @@ Each entry: what we chose, what we didn't, and why. New decisions are added at t
 - **Why:** the renderer and its fonts already run in the one container, so this is one route and no new dependency. Chunks don't store page coordinates; matching chunk text back to positions after the fact could highlight the wrong cell, and a wrong highlight is worse than none.
 - **Cost:** a render per page view (tens of milliseconds for these pages; cached privately for 5 minutes). Storing chunk positions at ingestion would make a true highlight possible later.
 
+### 11. Gate 1 cutoff 0.20, from the sweep
+- **Chose:** `SIMILARITY_CUTOFF=0.20`, inside the band (0.14 to 0.36) where the eval set loses no answer and refuses every off-topic question, nearer its low end.
+- **Didn't choose:** a higher cutoff to catch on-topic unanswerable questions. They score 0.54 to 0.69, as high as answerable ones, so any cutoff that refused them would refuse most right answers too.
+- **Why:** wrong answers were 0 at every cutoff, because gate 2 and the prompt refuse unsupported answers. So gate 1's job is to skip a pointless model call, and refusing an answerable question is the costlier mistake. The margin goes on that side.
+- **Cost:** a vaguely related question between 0.20 and the answerable range costs one model call before gate 2 refuses it.
+
 ### 9. Chat scope stored per chat
 - **Chose:** each chat covers all documents or a selected set, in a `chat_documents` join table with `user_id` and cascades; search joins through `current_version_id`.
 - **Didn't choose:** a per-question filter sent by the client.

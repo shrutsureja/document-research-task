@@ -38,7 +38,7 @@ const envSchema = z.object({
    * Gate 1: the lowest raw cosine similarity a question's best match may have before the
    * app refuses without calling the model. Provisional until `pnpm eval --sweep` sets it.
    */
-  SIMILARITY_CUTOFF: z.coerce.number().min(0).max(1).default(0.25),
+  SIMILARITY_CUTOFF: z.coerce.number().min(0).max(1).default(0.2),
 
   ANTHROPIC_API_KEY: optionalString,
   OPENAI_API_KEY: optionalString,

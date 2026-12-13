@@ -17,7 +17,7 @@
    - de-duplicated
 2. **Gate 1, similarity:** if the best cosine similarity (over both searches) is below the cutoff, refuse without calling the model.
    - The gate uses raw cosine similarity. A merged rank score has no fixed scale, so it can't be thresholded meaningfully.
-   - The cutoff is set from the eval set (see [evals.md](evals.md)), not guessed. **Until the sweep runs, it is a provisional `SIMILARITY_CUTOFF=0.25`.** With `text-embedding-3-small` on the fixtures, related questions scored about 0.59 and an unrelated one 0.10 (see [model-providers.md](model-providers.md)); 0.25 sits between, leaning towards answering, because gate 2 still catches unsupported answers.
+   - The cutoff, `SIMILARITY_CUTOFF=0.20`, comes from the eval sweep ([evals.md](evals.md)). Off-topic questions scored 0.06 to 0.14 and the lowest answerable one 0.36; on-topic but unanswerable questions scored as high as answerable ones (0.54 to 0.69), so gate 1 can't catch those, and gate 2 does.
 3. **Prompt:**
    - Sources are labelled `[S1]…[Sn]` and wrapped in delimiters. Any delimiter text inside a document is escaped first.
    - The last 3 turns go in as conversation (user and assistant messages) so the model understands what "it" or "that year" means. Earlier answers are conversation, **never sources**: their old `[S#]` labels are stripped, and only this turn's retrieved chunks are labelled sources.

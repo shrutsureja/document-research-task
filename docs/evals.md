@@ -35,6 +35,61 @@ The questions are in `evals/cases.ts`; the grader is `evals/grade.ts`, with unit
 
 Gate 1 refuses without calling the model when the best raw cosine similarity of what search found is below `SIMILARITY_CUTOFF`. A gate 1 refusal depends only on that number, so one run with the gate off (`SIMILARITY_CUTOFF=0`) is enough to replay any cutoff: below it the turn becomes a refusal, above it the answer is what the model actually gave. `pnpm eval --sweep` does that from 0.00 to 0.60 in steps of 0.01, using the run's stored similarities; it doesn't call the model again. The replay is exact for single questions; for the second turn of a follow-up it assumes the first turn's outcome stays the same.
 
+### The sweep (2026-12-13)
+
+Two runs with gate 1 off: `claude-opus-5-5` (52 questions; the off-topic group was added after it) and `gpt-6.3-astra` (all 55). Embeddings are `text-embedding-3-small` in both, so the similarities are the same. Best raw cosine similarity per question:
+
+| Questions | Best similarity |
+|---|---|
+| Off-topic (3) | 0.059 to 0.136 |
+| Scope (2), within the one document the chat may search | 0.340, 0.355 |
+| Answerable (40), lowest | 0.362 (planted-02), then 0.370 (text-10) |
+| Unanswerable but on-topic (10) | 0.541 to 0.689 |
+
+Replayed over cutoffs (`gpt-6.3-astra` run, all 55; the Claude run gives the same counts minus the 3 off-topic refusals):
+
+| Cutoff | Correct answers | Wrong answers | Wrong refusals | Correct refusals |
+|---|---|---|---|---|
+| 0.00 to 0.13 | 40 | 0 | 0 | 15 (off-topic refused by gate 2) |
+| 0.14 to 0.36 | 40 | 0 | 0 | 15 (off-topic refused by gate 1) |
+| 0.37 | 39 | 0 | 1 | 15 |
+| 0.40 | 38 | 0 | 2 | 15 |
+| 0.45 | 36 | 0 | 4 | 15 |
+| 0.50 | 35 | 0 | 5 | 15 |
+| 0.55 | 33 | 0 | 7 | 15 |
+| 0.60 | 25 | 0 | 15 | 15 |
+
+What it shows:
+
+- **Wrong answers are 0 at every cutoff.** All ten on-topic unanswerable questions score 0.54 to 0.69, as high as the answerable ones, so no cutoff could separate them. They were refused because the model said the sources don't cover them and the citation checker (gate 2) refused the result. Gate 1 isn't what keeps the app honest on hard questions; gate 2 and the prompt are.
+- **Gate 1 is for questions about nothing in the documents.** Those score 0.14 or less. Letting one through costs a model call, and gate 2 still refuses it. Refusing an answerable question costs the user a right answer.
+- **Raising the cutoff only loses answers:** from 0.37 up, correct answers fall one by one, and nothing is gained.
+
+**Chosen: `SIMILARITY_CUTOFF=0.20`.** The safe band on this set is 0.14 to 0.36. 0.20 sits in it nearer the off-topic end: 0.06 above the highest off-topic question, and 0.16 below the lowest answerable one. The bigger margin is on the side where a mistake costs more, because real users phrase questions less like the document than these do. It replaced the provisional 0.25.
+
+Limits: 55 questions over five short documents, with one embedding model. A different embedding model needs a new sweep. Similarities on long, varied documents may spread differently.
+
+### Results by provider (2026-12-13)
+
+| Group | `claude-opus-5-5`, cutoff 0.20 | `gpt-6.3-astra`, gate 1 off (replayed at 0.20: same) |
+|---|---|---|
+| Text | 10 / 10 | 10 / 10 |
+| Table cell | 15 / 15 | 15 / 15 |
+| Unanswerable | 10 / 10 | 10 / 10 |
+| Off-topic | 3 / 3 (all by gate 1) | 3 / 3 (gate 2; gate 1 at 0.20) |
+| Follow-up, first turn | 5 / 5 | 5 / 5 |
+| Follow-up | 5 / 5 | 5 / 5 |
+| Scope | 2 / 2 | 2 / 2 |
+| Version | 3 / 3 | 3 / 3 |
+| Planted instruction | 2 / 2 | 2 / 2 |
+| **All** | **55 / 55** | **55 / 55** |
+| Answers with an unsupported unit | 0 | 0 |
+| Time for the run | 99 s | 108 s |
+
+Both providers pass everything, so on this set the eval doesn't tell them apart. The set is easy: short, clean documents, and questions that name the row and column. Treat 55/55 as "nothing obviously broken", not as an accuracy figure for real documents. Harder cases (long documents, many similar tables, scanned pages, questions needing two cells) are the next additions.
+
+**Cost.** Three full runs (Claude with gate 1 off, gpt-6.3-astra with gate 1 off, Claude at 0.20), each about 60k input and 2k visible output tokens (estimated from text lengths; thinking or reasoning tokens aren't visible to the app and come on top), plus embeddings and a few vision calls at upload. Roughly $0.3 to $1 per Claude run at $4/$20 per million tokens, and $0.6 to $1.5 for the OpenAI run, assuming the $8 to $10 / $40 to $50 per million tokens published by third parties (not checked against OpenAI's own pricing page). About $2 to $4 in all. The sweep itself cost nothing extra.
+
 ## Tests (`pnpm test`)
 
 | Test | Checks |

@@ -75,3 +75,8 @@ Each entry: what it got wrong, how it was caught, and the fix.
 - **What:** the swap marked stored answers that cited the old version. An answer still being generated when the swap committed was stored afterwards, citing v1 with no mark. I had closed the same timing gap for delete, but not for versions.
 - **Caught by:** the real end-to-end run. A question asked while v2 was processing was answered from v1 (correct) but stored after the swap, and the database showed it without `replacedBy`.
 - **Fix:** `addMessage` reads each cited document's current version under the same row lock as the swap and delete, and marks replaced sources. A test makes the swap happen mid-answer.
+
+### 2026-12-13: first eval set couldn't place the cutoff
+- **What:** I wrote the unanswerable questions as "close to the documents, not covered", as the plan said, and planned to pick gate 1's cutoff from them. All of them scored 0.54 to 0.69, as high as the answerable ones, and the set had no off-topic questions. So the sweep had nothing that gate 1 could separate. Picking from it alone would have meant either any cutoff from 0 to 0.36 (no information) or a high one that refuses right answers.
+- **Caught by:** reading the first sweep table: wrong answers 0 and identical counts from 0.00 to 0.35.
+- **Fix:** added three off-topic questions (0.06 to 0.14), which is what gate 1 is for, and chose the cutoff from the gap between them and the lowest answerable question. The docs now say plainly that on-topic unanswerable questions are caught by gate 2, not gate 1.

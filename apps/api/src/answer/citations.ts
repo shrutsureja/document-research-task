@@ -195,6 +195,21 @@ function paragraphLabels(units: Unit[], k: number): string[] {
   return [];
 }
 
+/**
+ * For an unlabelled list item: the labels of the paragraph line just before its list (the
+ * lead-in), from that line or, failing that, its own paragraph. Nothing is carried from an
+ * earlier list or from another item of the same list.
+ */
+function leadInLabels(units: Unit[], k: number): string[] {
+  const block = units[k]?.blockIndex;
+  let first = k;
+  while (first > 0 && units[first - 1]?.block === "list" && units[first - 1]?.blockIndex === block) first--;
+  const lead = units[first - 1];
+  if (lead === undefined || lead.block !== "paragraph" || block === undefined || lead.blockIndex !== block - 1) return [];
+  const own = labelsIn(lead.text);
+  return own.length > 0 ? own : paragraphLabels(units, first - 1);
+}
+
 export interface CheckResult {
   segments: Segment[];
   supportedCount: number;
@@ -206,11 +221,13 @@ export interface CheckResult {
 export function checkAnswer(answer: string, sources: Map<string, string>): CheckResult {
   const units = parseUnits(answer);
   // Table rows rarely carry their own labels: they take the labels of the sentence just before the table.
+  // Unlabelled list items take the labels of their lead-in line (leadInLabels).
   let lastLabels: string[] = [];
   const segments: Segment[] = units.map((u, k) => {
     let labels = labelsIn(u.text);
     if (u.block === "table" && labels.length === 0) labels = lastLabels;
     if (u.block === "paragraph" && labels.length === 0 && u.checked) labels = paragraphLabels(units, k);
+    if (u.block === "list" && labels.length === 0) labels = leadInLabels(units, k);
     if (u.block === "paragraph" || u.block === "list") lastLabels = labels.length > 0 ? labels : lastLabels;
     if (!u.checked) return { text: u.text, block: u.block, blockIndex: u.blockIndex, supported: null, labels, reasons: [] };
 

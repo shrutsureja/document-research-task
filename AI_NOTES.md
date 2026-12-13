@@ -80,3 +80,8 @@ Each entry: what it got wrong, how it was caught, and the fix.
 - **What:** I wrote the unanswerable questions as "close to the documents, not covered", as the plan said, and planned to pick gate 1's cutoff from them. All of them scored 0.54 to 0.69, as high as the answerable ones, and the set had no off-topic questions. So the sweep had nothing that gate 1 could separate. Picking from it alone would have meant either any cutoff from 0 to 0.36 (no information) or a high one that refuses right answers.
 - **Caught by:** reading the first sweep table: wrong answers 0 and identical counts from 0.00 to 0.35.
 - **Fix:** added three off-topic questions (0.06 to 0.14), which is what gate 1 is for, and chose the cutoff from the gap between them and the lowest answerable question. The docs now say plainly that on-topic unanswerable questions are caught by gate 2, not gate 1.
+
+### 2026-12-13: correct bullets under a labelled lead-in flagged "cites no source"
+- **What:** an answer with "**Breakdown per minute** [S5]" followed by four unlabelled bullets, each a value from the S5 table, had every bullet flagged unsupported. I gave unlabelled table rows the label of the line before the table and unlabelled sentences their paragraph's label, but left unlabelled list items with none.
+- **Caught by:** Shrut, on a real answer.
+- **Fix:** an unlabelled list item takes the labels of its lead-in line (or that line's paragraph), and nothing further back. The numbers and wording are still checked against those sources, so a wrong number in a bullet is still flagged (unit tests for both, and for a list with no labelled lead-in).

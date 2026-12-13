@@ -127,4 +127,54 @@ describe("checkAnswer", () => {
   it("an answer that only says the documents don't cover it has no supported sentence", () => {
     expect(checkAnswer("Your documents don't cover the capital of France.", sources).supportedCount).toBe(0);
   });
+
+  describe("unlabelled list items take their lead-in line's labels", () => {
+    const costs = new Map([
+      [
+        "S5",
+        "| Component | Provider | Cost per minute |\n| --- | --- | --- |\n| Hearing (speech to text) | Sarvam | ₹0.49 |\n| Thinking (language model) | Gemini Flash | ₹0.12 |\n| Speaking (text to speech) | Sarvam | ₹0.30 |\n| Phone line | Exotel | ₹0.60 |",
+      ],
+      ["S6", "Calls are billed per minute, rounded up."],
+    ]);
+
+    it("a labelled bold lead-in covers the bullets under it", () => {
+      const r = checkAnswer(
+        [
+          "**Breakdown per minute** [S5]",
+          "",
+          "- Hearing (speech to text), Sarvam: ₹0.49",
+          "- Thinking (language model), Gemini Flash: ₹0.12",
+          "- Speaking (text to speech), Sarvam: ₹0.30",
+          "- Phone line, Exotel: ₹0.60",
+        ].join("\n"),
+        costs,
+      );
+      const items = r.segments.filter((s) => s.block === "list");
+      expect(items).toHaveLength(4);
+      expect(items.every((s) => s.supported === true && s.labels.join() === "S5")).toBe(true);
+    });
+
+    it("a bullet with a number that isn't in the lead-in's source is still flagged", () => {
+      const r = checkAnswer("**Breakdown per minute** [S5]\n\n- Hearing (speech to text), Sarvam: ₹0.49\n- Phone line, Exotel: ₹0.95", costs);
+      const items = r.segments.filter((s) => s.block === "list");
+      expect(items.map((s) => s.supported)).toEqual([true, false]);
+      expect(items[1]?.reasons.join()).toMatch(/numbers not in the cited source: 0\.95/);
+    });
+
+    it("without a labelled lead-in, bullets still cite no source; labels don't carry from an earlier list", () => {
+      const noLead = checkAnswer("Breakdown per minute:\n\n- Hearing (speech to text), Sarvam: ₹0.49", costs);
+      expect(noLead.segments.find((s) => s.block === "list")?.reasons).toEqual(["cites no source"]);
+
+      const twoLists = checkAnswer(
+        "**Breakdown per minute** [S5]\n\n- Hearing (speech to text), Sarvam: ₹0.49\n\nAlso:\n\n- Phone line, Exotel: ₹0.60",
+        costs,
+      );
+      const items = twoLists.segments.filter((s) => s.block === "list");
+      expect(items.map((s) => s.supported)).toEqual([true, false]);
+      expect(items[1]?.reasons).toEqual(["cites no source"]);
+
+      const sibling = checkAnswer("Costs:\n\n- Hearing (speech to text), Sarvam: ₹0.49 [S5]\n- Phone line, Exotel: ₹0.60", costs);
+      expect(sibling.segments.filter((s) => s.block === "list").map((s) => s.supported)).toEqual([true, false]);
+    });
+  });
 });

@@ -37,8 +37,8 @@ export async function retrieve(
   };
   for (const [i, text] of unique.entries()) {
     const vector = vectors[i] ?? [];
-    for (const hit of await vectorSearch(userId, { vector, documentIds, limit: VECTOR_K })) keep(byVector, hit);
-    for (const hit of await keywordSearch(userId, { vector, documentIds, limit: KEYWORD_K, text })) keep(byKeyword, hit);
+    for (const hit of await vectorSearch(userId, { vector, documentIds, limit: VECTOR_K, embeddingModel: embedding.model })) keep(byVector, hit);
+    for (const hit of await keywordSearch(userId, { vector, documentIds, limit: KEYWORD_K, text, embeddingModel: embedding.model })) keep(byKeyword, hit);
   }
   const vectorHits = [...byVector.values()].sort((a, b) => b.similarity - a.similarity).slice(0, MAX_VECTOR_SOURCES);
   const chosen = new Set(vectorHits.map((h) => h.chunkId));

@@ -118,6 +118,13 @@ export function pageImageUrl(documentId: string, versionNo: number, pageNo: numb
   return `/api${pagePath(documentId, versionNo, pageNo)}/image`;
 }
 
+/** Re-embeds a document with the app's current embedding model, in the background. */
+export async function reembedDocument(documentId: string): Promise<DocumentSummary> {
+  return documentResponseSchema.parse(
+    await (await request(`/docs/${encodeURIComponent(documentId)}/reembed`, { method: "POST" })).json(),
+  ).document;
+}
+
 /** Deletes a document and everything derived from it. */
 export async function deleteDocument(documentId: string): Promise<void> {
   await request(`/docs/${encodeURIComponent(documentId)}`, { method: "DELETE" });

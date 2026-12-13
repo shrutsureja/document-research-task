@@ -11,6 +11,7 @@ import {
   getDocumentPages,
   getMe,
   listDocuments,
+  reembedDocument,
   uploadDocument,
   uploadVersion,
 } from "@/lib/api";
@@ -22,7 +23,7 @@ const ACCEPT = ".pdf,.txt,.md,application/pdf,text/plain,text/markdown";
 
 function isActive(doc: DocumentSummary): boolean {
   const status = doc.latest?.status;
-  return status === "queued" || status === "processing";
+  return status === "queued" || status === "processing" || doc.current?.reembedStatus === "running";
 }
 
 function errorText(err: unknown, fallback: string): string {
@@ -273,6 +274,22 @@ function DocumentRow({ doc, onChanged }: { doc: DocumentSummary; onChanged: () =
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
+  const [reembedBusy, setReembedBusy] = useState(false);
+  const [reembedError, setReembedError] = useState<string | null>(null);
+  const reembedding = cur?.reembedStatus === "running";
+
+  async function onReembed(): Promise<void> {
+    setReembedBusy(true);
+    setReembedError(null);
+    try {
+      await reembedDocument(doc.id);
+      await onChanged();
+    } catch (err: unknown) {
+      setReembedError(errorText(err, "Couldn't start re-processing. Please try again."));
+    } finally {
+      setReembedBusy(false);
+    }
+  }
 
   useEffect(() => {
     if (confirming) cancelRef.current?.focus();
@@ -385,7 +402,7 @@ function DocumentRow({ doc, onChanged }: { doc: DocumentSummary; onChanged: () =
         )}
       </div>
 
-      {(confirming || versionError || (pendingNew && cur) || progress || v?.status === "failed") && (
+      {(confirming || versionError || (pendingNew && cur) || progress || v?.status === "failed" || doc.needsReembed) && (
         <div className="space-y-3 border-t border-slate-100 px-4 py-3">
           {confirming && (
             <div
@@ -425,6 +442,40 @@ function DocumentRow({ doc, onChanged }: { doc: DocumentSummary; onChanged: () =
                   Cancel
                 </button>
               </div>
+            </div>
+          )}
+          {doc.needsReembed && (
+            <div className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
+              {reembedding ? (
+                <p role="status">Re-processing for search with the current embedding model…</p>
+              ) : (
+                <>
+                  <p>
+                    Made with a different embedding model ({cur?.embeddingModel}), so it isn&apos;t searched. Re-process it
+                    to use the current one. Its pages aren&apos;t read again; only the search index is rebuilt.
+                  </p>
+                  {cur?.reembedStatus === "failed" && cur.reembedError && (
+                    <p role="alert" className="mt-1 text-red-700">
+                      Last attempt failed: {cur.reembedError}
+                    </p>
+                  )}
+                  {reembedError && (
+                    <p role="alert" className="mt-1 text-red-700">
+                      {reembedError}
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    disabled={reembedBusy}
+                    onClick={() => {
+                      void onReembed();
+                    }}
+                    className={`mt-2 rounded-md bg-amber-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-amber-700 disabled:opacity-60 ${FOCUS}`}
+                  >
+                    {reembedBusy ? "Starting…" : "Re-process"}
+                  </button>
+                </>
+              )}
             </div>
           )}
           {versionError && (

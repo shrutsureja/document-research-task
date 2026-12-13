@@ -6,6 +6,7 @@ import {
   insertChunks,
   savePage,
   setChunkEmbeddings,
+  setVersionEmbeddingModel,
   setVersionProgress,
   VersionGoneError,
 } from "../data/versions";
@@ -108,7 +109,7 @@ async function readText(userId: string, versionId: string, bytes: Buffer, markdo
   return [{ pageNo: 1, blocks }];
 }
 
-async function embedChunks(
+export async function embedChunks(
   userId: string,
   versionId: string,
   chunks: Array<{ ordinal: number; content: string }>,
@@ -153,6 +154,7 @@ export async function processVersion(userId: string, versionId: string, deps: In
     await insertChunks(userId, versionId, chunks);
     await setVersionProgress(userId, versionId, { stage: "embedding" });
     await embedChunks(userId, versionId, chunks, deps.embedding);
+    await setVersionEmbeddingModel(userId, versionId, deps.embedding.model);
     await completeVersion(userId, versionId);
     log.info({ pages: pages.length, chunks: chunks.length, ms: Date.now() - started }, "version ready");
   } catch (err: unknown) {

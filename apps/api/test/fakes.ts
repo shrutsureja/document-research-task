@@ -44,7 +44,7 @@ export const fakeRender = (_bytes: Uint8Array, pageNo: number): Promise<Buffer> 
  */
 export class BowEmbedding implements EmbeddingProvider {
   readonly name = "fake";
-  readonly model = "fake-bow";
+  readonly model: string = "fake-bow";
   readonly seen: string[][] = [];
   constructor(readonly dims = 1024) {}
   embed(texts: string[]): Promise<number[][]> {

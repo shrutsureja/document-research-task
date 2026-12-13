@@ -84,13 +84,16 @@ export async function ask(
       });
       return;
     }
-    if ((await countSearchableDocuments(userId, documentIds)) === 0) {
+    const counts = await countSearchableDocuments(userId, documentIds, deps.embedding.model);
+    if (counts.searchable === 0) {
       await finish({
         status: "refused",
         content:
-          documentIds === undefined
-            ? "You don't have any processed documents yet. Upload a document and wait until it's ready, then ask again."
-            : "None of the documents this chat is limited to has finished processing yet. Try again when they're ready.",
+          counts.ready > 0
+            ? "Your documents were processed with a different embedding model than the one the app uses now, so they can't be searched. Re-process them on the Documents page, then ask again."
+            : documentIds === undefined
+              ? "You don't have any processed documents yet. Upload a document and wait until it's ready, then ask again."
+              : "None of the documents this chat is limited to has finished processing yet. Try again when they're ready.",
       });
       return;
     }

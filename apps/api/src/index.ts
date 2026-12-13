@@ -1,3 +1,4 @@
+import { failInterruptedReembeds } from "./data/ingest-queue";
 import { fileURLToPath } from "node:url";
 import { createApp } from "./app";
 import { ConfigError, loadConfig, missingProviderKeys, type Config } from "./config";
@@ -44,6 +45,8 @@ async function main(): Promise<void> {
     log: log.child({ component: "ingest" }),
   });
   await worker.start();
+  const interrupted = await failInterruptedReembeds();
+  if (interrupted > 0) log.warn({ interrupted }, "re-embeds interrupted by a restart were marked failed");
 
   const app = createApp(config, log, { onUploaded: () => worker.wake(), providers });
   const server = app.listen(config.port, () => {

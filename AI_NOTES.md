@@ -85,3 +85,9 @@ Each entry: what it got wrong, how it was caught, and the fix.
 - **What:** an answer with "**Breakdown per minute** [S5]" followed by four unlabelled bullets, each a value from the S5 table, had every bullet flagged unsupported. I gave unlabelled table rows the label of the line before the table and unlabelled sentences their paragraph's label, but left unlabelled list items with none.
 - **Caught by:** Shrut, on a real answer.
 - **Fix:** an unlabelled list item takes the labels of its lead-in line (or that line's paragraph), and nothing further back. The numbers and wording are still checked against those sources, so a wrong number in a bullet is still flagged (unit tests for both, and for a list with no labelled lead-in).
+
+### 2026-12-13: search would have mixed embedding models of the same size
+- **What:** chunks stored their embedding model, but search filtered only on the dimension. OpenAI's `text-embedding-3-small` and Gemini's `gemini-embedding-2` are both 1536 here, so switching `EMBEDDING_PROVIDER` would have compared Gemini query vectors with OpenAI chunk vectors and returned meaningless similarities, and gate 1 would have trusted them. The provider docs also told users to run `pnpm reindex`, a command I never wrote.
+- **Caught by:** the Gemini block's requirement to handle mixed models, checked against `search.ts`.
+- **Fix:** each version records its embedding model; search only uses the configured model; other documents get a Re-process action that re-embeds the stored chunks. Integration tests cover all three.
+

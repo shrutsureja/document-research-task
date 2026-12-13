@@ -17,6 +17,11 @@ export const versionSummarySchema = z.object({
   errorCode: z.string().nullable(),
   error: z.string().nullable(),
   createdAt: z.string(),
+  /** The embedding model its chunks were made with; null until embedded. */
+  embeddingModel: z.string().nullable(),
+  /** A re-embed with the current model: running, or failed with reembedError. */
+  reembedStatus: z.enum(["running", "failed"]).nullable(),
+  reembedError: z.string().nullable(),
 });
 export type VersionSummary = z.infer<typeof versionSummarySchema>;
 
@@ -30,6 +35,11 @@ export const documentSummarySchema = z.object({
   latest: versionSummarySchema.nullable(),
   /** The version being searched now (status ready), when there is one. */
   current: versionSummarySchema.nullable(),
+  /**
+   * True when the current version was embedded with a different model than the app uses
+   * now: it isn't searched until it is re-processed.
+   */
+  needsReembed: z.boolean(),
 });
 export type DocumentSummary = z.infer<typeof documentSummarySchema>;
 

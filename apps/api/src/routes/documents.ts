@@ -19,6 +19,7 @@ import {
   listPageSummaries,
   getVersionFile,
   getVersionPage,
+  claimReembed,
   type DocumentWithStatus, addVersion, VersionInProgressError } from "../data/versions";
 import { HttpError, notFound } from "../http/errors";
 import { renderPagePng } from "../ingest/render-page";
@@ -35,7 +36,7 @@ const pageParams = z.object({
   pageNo: z.coerce.number().int().min(1).max(100_000),
 });
 
-function toSummary(d: DocumentWithStatus): DocumentSummary {
+function toSummary(d: DocumentWithStatus, embeddingModel: string): DocumentSummary {
   return {
     id: d.id,
     title: d.title,
@@ -43,6 +44,8 @@ function toSummary(d: DocumentWithStatus): DocumentSummary {
     createdAt: d.createdAt.toISOString(),
     latest: d.latest ? { ...d.latest, createdAt: d.latest.createdAt.toISOString() } : null,
     current: d.current ? { ...d.current, createdAt: d.current.createdAt.toISOString() } : null,
+    needsReembed:
+      d.current !== null && d.current.embeddingModel !== null && d.current.embeddingModel !== embeddingModel,
   };
 }
 
@@ -96,13 +99,23 @@ function titleFrom(fileName: string): string {
   return base === "" ? fileName : base;
 }
 
-export function documentsRouter(onUploaded: () => void): Router {
+export interface DocumentsDeps {
+  /** Called after an upload is queued, so the ingestion worker starts at once. */
+  onUploaded: () => void;
+  /** The configured embedding model, to tell which documents need re-embedding. */
+  embeddingModel: string;
+  /** Re-embeds a claimed version in the background. */
+  startReembed: (userId: string, versionId: string) => void;
+}
+
+export function documentsRouter(deps: DocumentsDeps): Router {
+  const onUploaded = deps.onUploaded;
   const router = Router();
   router.use(requireUser);
 
   router.get("/", async (_req, res) => {
     const user = currentUser(res);
-    const body: DocumentList = { documents: (await listDocumentsWithStatus(user.id)).map(toSummary) };
+    const body: DocumentList = { documents: (await listDocumentsWithStatus(user.id)).map((d) => toSummary(d, deps.embeddingModel)) };
     res.json(body);
   });
 
@@ -113,7 +126,7 @@ export function documentsRouter(onUploaded: () => void): Router {
     onUploaded();
     const doc = await getDocumentWithStatus(user.id, documentId);
     if (!doc) throw new Error("uploaded document not found");
-    const body: DocumentResponse = { document: toSummary(doc) };
+    const body: DocumentResponse = { document: toSummary(doc, deps.embeddingModel) };
     res.status(201).json(body);
   });
 
@@ -123,7 +136,7 @@ export function documentsRouter(onUploaded: () => void): Router {
     if (!parsed.success) throw notFound();
     const doc = await getDocumentWithStatus(user.id, parsed.data.id);
     if (!doc) throw notFound();
-    const body: DocumentResponse = { document: toSummary(doc) };
+    const body: DocumentResponse = { document: toSummary(doc, deps.embeddingModel) };
     res.json(body);
   });
 
@@ -197,8 +210,30 @@ export function documentsRouter(onUploaded: () => void): Router {
     onUploaded();
     const doc = await getDocumentWithStatus(user.id, parsed.data.id);
     if (!doc) throw notFound();
-    const body: DocumentResponse = { document: toSummary(doc) };
+    const body: DocumentResponse = { document: toSummary(doc, deps.embeddingModel) };
     res.status(201).json(body);
+  });
+
+  /**
+   * Re-embeds the current version with the configured embedding model, from its stored
+   * chunks, in the background. 202, or 409 when it's already on that model or running.
+   */
+  router.post("/:id/reembed", async (req, res) => {
+    const user = currentUser(res);
+    const parsed = idParam.safeParse(req.params);
+    if (!parsed.success) throw notFound();
+    const doc = await getDocumentWithStatus(user.id, parsed.data.id);
+    if (!doc) throw notFound();
+    const versionId = await claimReembed(user.id, doc.id, deps.embeddingModel);
+    if (!versionId) {
+      throw new HttpError(409, "nothing_to_reembed", "This document is already searchable with the current model, or is being re-processed.");
+    }
+    // Read before starting, so the response shows the job as running even if it finishes fast.
+    const updated = await getDocumentWithStatus(user.id, doc.id);
+    deps.startReembed(user.id, versionId);
+    if (!updated) throw notFound();
+    const body: DocumentResponse = { document: toSummary(updated, deps.embeddingModel) };
+    res.status(202).json(body);
   });
 
   /** Deletes the document and everything derived from it (docs/data-lifecycle.md). */

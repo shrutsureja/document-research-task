@@ -9,6 +9,7 @@ import type { Logger } from "./logger";
 import { authRouter } from "./routes/auth";
 import { chatsRouter } from "./routes/chats";
 import { documentsRouter } from "./routes/documents";
+import { reembedVersion } from "./ingest/reembed";
 import { createProviders, type Providers } from "./providers";
 
 /** Builds the Express app: the API under /api and, when configured, the static web build. */
@@ -48,7 +49,18 @@ export function createApp(config: Config, log: Logger, deps: AppDeps = {}): Expr
     res.json({ ok: true });
   });
   api.use("/auth", authRouter(config));
-  api.use("/docs", documentsRouter(deps.onUploaded ?? (() => undefined)));
+  api.use(
+    "/docs",
+    documentsRouter({
+      onUploaded: deps.onUploaded ?? (() => undefined),
+      embeddingModel: providers.embedding.model,
+      startReembed: (userId, versionId) => {
+        reembedVersion(userId, versionId, providers.embedding, log.child({ component: "reembed" })).catch(
+          (err: unknown) => log.error({ err }, "re-embed error"),
+        );
+      },
+    }),
+  );
   api.use(
     "/chats",
     chatsRouter({

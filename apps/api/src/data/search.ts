@@ -22,6 +22,8 @@ export interface SearchInput {
   /** Restrict to these documents; undefined means all the user's documents. */
   documentIds: string[] | undefined;
   limit: number;
+  /** The configured embedding model: chunks embedded with another model aren't comparable. */
+  embeddingModel: string;
 }
 
 function toVectorLiteral(vector: number[]): string {
@@ -44,10 +46,11 @@ export async function vectorSearch(userId: string, input: SearchInput): Promise<
     `SELECT ${HIT_COLUMNS}, 1 - (c.embedding::vector(${dims}) <=> $2::vector(${dims})) AS similarity
        FROM ${CURRENT_CHUNKS}
       WHERE c.user_id = $1 AND c.embedding_dims = ${dims}
+        AND v.embedding_model = $5 AND c.embedding_model = $5
         AND ($3::uuid[] IS NULL OR d.id = ANY($3::uuid[]))
       ORDER BY c.embedding::vector(${dims}) <=> $2::vector(${dims})
       LIMIT $4`,
-    [userId, toVectorLiteral(input.vector), input.documentIds ?? null, input.limit],
+    [userId, toVectorLiteral(input.vector), input.documentIds ?? null, input.limit, input.embeddingModel],
   );
   return rows.map((r) => ({ ...r, similarity: Number(r.similarity) }));
 }
@@ -78,21 +81,29 @@ export async function keywordSearch(userId: string, input: SearchInput & { text:
                  THEN 1 - (c.embedding::vector(${dims}) <=> $2::vector(${dims})) ELSE 0 END AS similarity
        FROM ${CURRENT_CHUNKS}
       WHERE c.user_id = $1 AND c.tsv @@ to_tsquery('english', $5)
+        AND v.embedding_model = $6 AND c.embedding_model = $6
         AND ($3::uuid[] IS NULL OR d.id = ANY($3::uuid[]))
       ORDER BY ts_rank(c.tsv, to_tsquery('english', $5)) DESC
       LIMIT $4`,
-    [userId, toVectorLiteral(input.vector), input.documentIds ?? null, input.limit, query],
+    [userId, toVectorLiteral(input.vector), input.documentIds ?? null, input.limit, query, input.embeddingModel],
   );
   return rows.map((r) => ({ ...r, similarity: Number(r.similarity) }));
 }
 
-/** How many of the scoped documents have a ready, current version. */
-export async function countSearchableDocuments(userId: string, documentIds: string[] | undefined): Promise<number> {
-  const { rows } = await getPool().query<{ n: string }>(
-    `SELECT count(*) AS n FROM documents d
-      WHERE d.user_id = $1 AND d.current_version_id IS NOT NULL
-        AND ($2::uuid[] IS NULL OR d.id = ANY($2::uuid[]))`,
-    [userId, documentIds ?? null],
+/**
+ * Of the scoped documents with a ready current version: how many there are, and how many
+ * are searchable now (embedded with the configured model).
+ */
+export async function countSearchableDocuments(
+  userId: string,
+  documentIds: string[] | undefined,
+  embeddingModel: string,
+): Promise<{ ready: number; searchable: number }> {
+  const { rows } = await getPool().query<{ ready: string; searchable: string }>(
+    `SELECT count(*) AS ready, count(*) FILTER (WHERE v.embedding_model = $3) AS searchable
+       FROM documents d JOIN document_versions v ON v.id = d.current_version_id AND v.user_id = d.user_id
+      WHERE d.user_id = $1 AND ($2::uuid[] IS NULL OR d.id = ANY($2::uuid[]))`,
+    [userId, documentIds ?? null, embeddingModel],
   );
-  return Number(rows[0]?.n ?? 0);
+  return { ready: Number(rows[0]?.ready ?? 0), searchable: Number(rows[0]?.searchable ?? 0) };
 }

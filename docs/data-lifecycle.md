@@ -31,6 +31,17 @@ Old chat messages that cited the replaced version keep their text, but their cit
 
 **Deleting while a version is processing.** The worker can be reading or embedding a version when its document is deleted. Every write it makes references the version row. Updates find no row and inserts fail their foreign key, and both are turned into `VersionGoneError`, so the worker stops quietly and moves on. The delete's cascade has already removed everything, so nothing is orphaned. Tests cover delete while queued, while embedding, and while a v2 is processing with v1 current.
 
+### Documents from another embedding model
+
+Vectors from two embedding models can't be compared, even at the same dimension (`text-embedding-3-small` and `gemini-embedding-2` are both 1536 here). So each version records the model its chunks were embedded with (`document_versions.embedding_model`, next to `chunks.embedding_model`), and both vector and keyword search only return chunks whose version and chunk were embedded with the configured model. A document from another model is simply not searched.
+
+- **Documents page:** such a document says "Made with a different embedding model (…), so it isn't searched. Re-process it to use the current one", with a **Re-process** button.
+- **Re-process** (`POST /api/docs/:id/reembed`, 202): re-embeds the current version's stored chunks with the configured model in the background. Nothing is re-read or re-parsed and the version number doesn't change. The version stays out of search until every chunk is done, then switches in one update. 404 for another user's document, 409 when it's already on the current model or a re-process is running. A failure keeps it out of search and shows the error with the button again; a restart marks a running one failed (`failInterruptedReembeds`).
+- **Questions:** if every ready document in scope is from another model, the answer is a refusal that says to re-process them, not "no documents".
+- Deleting or replacing the document during a re-process works as for ingestion: the writes find no rows.
+
+Tests: `embedding-model.int.test.ts` (not searched, nothing mixed, re-process via the API, 404 for another user, failure and restart).
+
 ### Page viewer endpoints
 
 `GET /api/docs/:id/versions/:versionNo/pages/:pageNo` returns the page's metadata (title, version, whether it is current, page count; page text only for files without a page image), and `…/image` returns a PDF page rendered to PNG from the stored file bytes. Both go through `data/versions.getVersionPage(userId, …)`, which joins document, version and page on the owner, and only finds **ready** versions. So another user's document, a replaced version (deleted at the swap), a version still processing and a page number past the end all return 404 (`routes/pages.int.test.ts`). The image response is `Cache-Control: private, max-age=300`.

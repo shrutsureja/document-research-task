@@ -41,3 +41,16 @@ export async function requeueInterruptedVersions(): Promise<number> {
     return ids.length;
   });
 }
+
+/**
+ * Startup recovery for re-embeds (one app instance assumed): a job that was running when
+ * the app stopped is marked failed, so the user can start it again.
+ */
+export async function failInterruptedReembeds(): Promise<number> {
+  const { rowCount } = await getPool().query(
+    `UPDATE document_versions SET reembed_status = 'failed',
+            reembed_error = 'Interrupted by a restart. Re-process it again.', updated_at = now()
+      WHERE reembed_status = 'running'`,
+  );
+  return rowCount ?? 0;
+}

@@ -30,6 +30,10 @@ export interface VersionStatusRow {
   errorCode: string | null;
   error: string | null;
   createdAt: Date;
+  /** The model its chunks were embedded with; null until embedded. */
+  embeddingModel: string | null;
+  reembedStatus: "running" | "failed" | null;
+  reembedError: string | null;
 }
 
 export interface DocumentWithStatus {
@@ -45,7 +49,8 @@ export interface DocumentWithStatus {
 
 const VERSION_COLUMNS = `v.id, v.version_no AS "versionNo", v.status, v.stage, v.file_name AS "fileName",
   v.byte_size AS "byteSize", v.page_count AS "pageCount", v.pages_done AS "pagesDone",
-  v.error_code AS "errorCode", v.error, v.created_at AS "createdAt"`;
+  v.error_code AS "errorCode", v.error, v.created_at AS "createdAt", v.embedding_model AS "embeddingModel",
+  v.reembed_status AS "reembedStatus", v.reembed_error AS "reembedError"`;
 
 /** Creates a document and its first version, queued for ingestion, in one transaction. */
 export async function createUploadedDocument(
@@ -437,4 +442,48 @@ export async function getVersionPage(
     [userId, documentId, versionNo, pageNo],
   );
   return rows[0];
+}
+
+/** Records the model a version's chunks were embedded with (after embedding them all). */
+export async function setVersionEmbeddingModel(userId: string, versionId: string, model: string): Promise<void> {
+  await getPool().query(
+    "UPDATE document_versions SET embedding_model = $3, updated_at = now() WHERE user_id = $1 AND id = $2",
+    [userId, versionId, model],
+  );
+}
+
+/**
+ * Starts re-embedding the current version of a document with `model`. Returns its version
+ * id, or undefined when there is nothing to do: not the user's document, no ready current
+ * version, already on `model`, or a re-embed already running.
+ */
+export async function claimReembed(userId: string, documentId: string, model: string): Promise<string | undefined> {
+  const { rows } = await getPool().query<{ id: string }>(
+    `UPDATE document_versions v
+        SET reembed_status = 'running', reembed_error = NULL, updated_at = now()
+       FROM documents d
+      WHERE d.user_id = $1 AND d.id = $2 AND v.id = d.current_version_id AND v.user_id = d.user_id
+        AND v.status = 'ready' AND v.embedding_model IS DISTINCT FROM $3
+        AND v.reembed_status IS DISTINCT FROM 'running'
+      RETURNING v.id`,
+    [userId, documentId, model],
+  );
+  return rows[0]?.id;
+}
+
+/** Ends a re-embed: the version now searches with `model`. */
+export async function finishReembed(userId: string, versionId: string, model: string): Promise<void> {
+  await getPool().query(
+    `UPDATE document_versions SET embedding_model = $3, reembed_status = NULL, reembed_error = NULL, updated_at = now()
+      WHERE user_id = $1 AND id = $2 AND reembed_status = 'running'`,
+    [userId, versionId, model],
+  );
+}
+
+export async function failReembed(userId: string, versionId: string, message: string): Promise<void> {
+  await getPool().query(
+    `UPDATE document_versions SET reembed_status = 'failed', reembed_error = $3, updated_at = now()
+      WHERE user_id = $1 AND id = $2 AND reembed_status = 'running'`,
+    [userId, versionId, message],
+  );
 }

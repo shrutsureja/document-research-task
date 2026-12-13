@@ -11,7 +11,7 @@ import { createUser } from "../data/users";
 import { addVersion, createUploadedDocument, getDocumentWithStatus, VersionInProgressError } from "../data/versions";
 import { closePool } from "../db/pool";
 import { createLogger } from "../logger";
-import { ProviderError, type EmbeddingProvider } from "../providers/types";
+import { ProviderError, type ChatProvider, type EmbeddingProvider } from "../providers/types";
 import { testConfig, truncateAll, useTestPool } from "../../test/db";
 import { BowEmbedding, fakeRender, FakeVision, promptSources, ScriptedChat } from "../../test/fakes";
 import { processVersion } from "./pipeline";
@@ -119,6 +119,33 @@ describe("new versions", () => {
     const old = (await listMessages(userId, chat.id)).filter((m) => m.role === "assistant").slice(0, 2);
     expect(old.map((m) => m.content.includes("7,402"))).toEqual([true, true]);
     expect(old.flatMap((m) => m.sources).every((s) => s.versionNo === 1 && s.replacedBy === 2)).toBe(true);
+  });
+
+  it("an answer written while v2 swaps in still says its v1 source was replaced", async () => {
+    const v1 = await firstVersion(table("7,402"));
+    const v2 = await addVersion(userId, v1.documentId, upload(table("8,150")));
+    if (!v2) throw new Error("no version");
+    const scripted = chatModel();
+    // Sources are retrieved from v1; v2 becomes current before the answer is stored.
+    const swapping: ChatProvider = {
+      name: "fake",
+      model: "fake-chat",
+      async *streamAnswer(input) {
+        await process(v2.versionId);
+        yield* scripted.streamAnswer(input);
+      },
+      transcribePage: () => Promise.resolve(""),
+    };
+    const chat = await createChat(userId, "all", []);
+    const events: AskEvent[] = [];
+    await ask(userId, chat, "What was Enterprise revenue in 2025?", { chat: swapping, embedding, similarityCutoff: 0.2, log }, (e) =>
+      events.push(e),
+    );
+    const last = events.at(-1);
+    expect(last?.type).toBe("done");
+    const stored = (await listMessages(userId, chat.id)).at(-1);
+    expect(stored?.content).toContain("7,402");
+    expect(stored?.sources.every((s) => s.versionNo === 1 && s.replacedBy === 2)).toBe(true);
   });
 
   it("a failed v2 leaves v1 current and searchable, with the error shown; the next upload clears it", async () => {

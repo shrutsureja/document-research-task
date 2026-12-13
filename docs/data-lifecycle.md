@@ -22,7 +22,7 @@
 
 Search joins through `current_version_id`, so only current content can be retrieved. Citations show the version number.
 
-Old chat messages that cited the replaced version keep their text, but their citations show "source replaced by version N". The swap transaction marks them (`replacedBy` on each stored source). The quoted passage of the old version stays in the message, as the text that was cited at the time; it isn't searchable. Deleting the document scrubs it like any other snippet.
+Old chat messages that cited the replaced version keep their text, but their citations show "source replaced by version N". The swap transaction marks them (`replacedBy` on each stored source). An answer being written during the swap is stored after it: `addMessage` locks the cited documents and compares each source's version with the current one, so it gets `replacedBy` too. The quoted passage of the old version stays in the message, as the text that was cited at the time; it isn't searchable. Deleting the document scrubs it like any other snippet.
 
 **How it's built:**
 - `POST /api/docs/:id/versions` (multipart `file`, same 25 MB and content checks as a first upload) returns 201 with the document. It returns 404 for an unknown id or another user's document (checked before the file), 409 `version_in_progress` while a newer version is still queued or processing, and 415 for a file that isn't what its name says.

@@ -118,17 +118,24 @@ export interface NewMessage {
 
 export async function addMessage(userId: string, chatId: string, message: NewMessage): Promise<MessageRow> {
   return withTransaction(async (client) => {
-    // A source whose document was deleted while this answer was being written is stored
-    // scrubbed. The lock makes this and deleteDocument wait for each other.
+    // The documents may have changed while this answer was being written. A source whose
+    // document was deleted is stored scrubbed; one whose version was replaced is stored
+    // with replacedBy. The lock makes this wait for deleteDocument and completeVersion
+    // (which lock the document row), and them wait for this.
     const sourceDocs = [...new Set((message.sources ?? []).map((s) => s.documentId))];
-    const { rows: alive } = await client.query<{ id: string }>(
-      "SELECT id FROM documents WHERE user_id = $1 AND id = ANY($2::uuid[]) FOR KEY SHARE",
+    const { rows: alive } = await client.query<{ id: string; currentNo: number | null }>(
+      `SELECT d.id, v.version_no AS "currentNo"
+         FROM documents d LEFT JOIN document_versions v ON v.id = d.current_version_id AND v.user_id = d.user_id
+        WHERE d.user_id = $1 AND d.id = ANY($2::uuid[])
+          FOR KEY SHARE OF d`,
       [userId, sourceDocs],
     );
-    const live = new Set(alive.map((r) => r.id));
-    const sources = (message.sources ?? []).map((s) =>
-      live.has(s.documentId) ? s : { ...s, content: "", documentTitle: "", deleted: true, cited: s.cited },
-    );
+    const current = new Map(alive.map((r) => [r.id, r.currentNo]));
+    const sources = (message.sources ?? []).map((s) => {
+      if (!current.has(s.documentId)) return { ...s, content: "", documentTitle: "", deleted: true };
+      const now = current.get(s.documentId);
+      return now !== null && now !== undefined && now !== s.versionNo ? { ...s, replacedBy: now } : s;
+    });
     const { rows } = await client.query<MessageRow>(
       `INSERT INTO messages (chat_id, user_id, role, content, status, search_query, citations, checked)
        VALUES ($2, $1, $3, $4, $5, $6, $7, $8) RETURNING ${MESSAGE_COLUMNS}`,

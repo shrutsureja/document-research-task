@@ -1,5 +1,13 @@
 // The one client module for the API. Same-origin /api paths with cookies; no base URL.
 import {
+  askEventSchema,
+  chatDetailSchema,
+  chatListSchema,
+  chatResponseSchema,
+  type AskEvent,
+  type ChatDetail,
+  type ChatSummary,
+  type CreateChat,
   apiErrorSchema,
   documentListSchema,
   documentResponseSchema,
@@ -83,4 +91,50 @@ export async function uploadDocument(file: File): Promise<DocumentSummary> {
 
 export async function getDocumentPages(documentId: string): Promise<PageList> {
   return pageListSchema.parse(await (await request(`/docs/${encodeURIComponent(documentId)}/pages`)).json());
+}
+
+export async function listChats(): Promise<ChatSummary[]> {
+  return chatListSchema.parse(await (await request("/chats")).json()).chats;
+}
+
+export async function createChat(input: CreateChat): Promise<ChatSummary> {
+  return chatResponseSchema.parse(await (await request("/chats", { method: "POST", body: JSON.stringify(input) })).json())
+    .chat;
+}
+
+export async function getChat(chatId: string): Promise<ChatDetail> {
+  return chatDetailSchema.parse(await (await request(`/chats/${encodeURIComponent(chatId)}`)).json());
+}
+
+/**
+ * Asks a question and reads the server-sent events as they arrive (fetch, because
+ * EventSource can't POST). Each event is validated before it reaches the page.
+ */
+export async function askQuestion(chatId: string, question: string, onEvent: (event: AskEvent) => void): Promise<void> {
+  const res = await request(`/chats/${encodeURIComponent(chatId)}/messages`, {
+    method: "POST",
+    body: JSON.stringify({ question }),
+    headers: { Accept: "text/event-stream" },
+  });
+  const reader = res.body?.getReader();
+  if (!reader) throw new ApiRequestError(0, "stream", "The answer couldn't be streamed.");
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let cut = buffer.indexOf("\n\n");
+    while (cut >= 0) {
+      const block = buffer.slice(0, cut);
+      buffer = buffer.slice(cut + 2);
+      const data = block
+        .split("\n")
+        .filter((l) => l.startsWith("data: "))
+        .map((l) => l.slice(6))
+        .join("\n");
+      if (data !== "") onEvent(askEventSchema.parse(JSON.parse(data)));
+      cut = buffer.indexOf("\n\n");
+    }
+  }
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { MAX_UPLOAD_MB, type DocumentSummary, type PageList, type PageSummary, type PublicUser } from "@app/shared";
@@ -79,7 +80,10 @@ export default function DocumentsPage(): ReactNode {
     <div className="min-h-screen">
       <header className="flex items-center justify-between border-b border-slate-200 bg-white px-6 py-3">
         <span className="font-semibold">Document research</span>
-        <div className="flex items-center gap-4 text-sm">
+        <nav aria-label="Main" className="flex items-center gap-4 text-sm">
+          <Link href="/chat/" className="text-blue-700 underline focus-visible:outline-2 focus-visible:outline-blue-700">
+            Chat
+          </Link>
           <span className="text-slate-600">{state.user.email}</span>
           <button
             type="button"
@@ -90,7 +94,7 @@ export default function DocumentsPage(): ReactNode {
           >
             Sign out
           </button>
-        </div>
+        </nav>
       </header>
       <main className="mx-auto max-w-3xl space-y-8 px-6 py-10">
         <h1 className="text-xl font-semibold">Your documents</h1>

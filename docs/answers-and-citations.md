@@ -69,3 +69,10 @@ Answers are rendered as markdown with images and raw HTML disabled. Links are sh
 - **The sentence check is lexical.** It can reject a correct paraphrase (which we accept: refusing beats guessing). It can also let through a sentence that cites the right source but misreads it. The evals measure both.
 - **Follow-up rewriting can misread the conversation.** Searching the original question too, and showing "Searched for: …", limit the damage; the citation check still applies to every sentence. The follow-up evals measure it.
 - **The rewrite adds one model call** (and its latency) to every question after the first.
+
+## Chat page (`apps/web/app/chat/page.tsx`)
+
+- `/chat/` starts a chat: all documents, or a picked set of ready documents. `/chat/?id=…` opens one. The left column lists chats; the header line says what the chat searches.
+- The answer streams as plain text with "Writing… sources are checked when the answer is complete." When the checked answer arrives it replaces the stream: each `[S#]` becomes a button that opens that source, and each unsupported sentence, list item or table row is highlighted and labelled "[not supported by your documents]", with the reasons on hover. Refusals are amber, errors red (`role="alert"`). A follow-up shows "Searched for: …" when the rewrite differs from what was typed.
+- The sources panel shows every passage sent with the answer: document, version, page, kind and similarity, cited ones first. Table chunks render as tables. The page-image viewer comes later.
+- Markdown goes through `components/Markdown.tsx`: react-markdown + remark-gfm, with `skipHtml`, no images, and links rendered as plain text.

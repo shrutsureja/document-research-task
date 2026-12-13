@@ -15,5 +15,5 @@ if git diff --cached -U0 --diff-filter=ACMR | grep -E '^\+[^+]' | grep -qE -- "$
   exit 1
 fi
 
-# After scaffolding: uncomment
-# pnpm -s lint && pnpm -s typecheck && pnpm -s test:unit
+# Lint, typecheck and unit tests (integration tests need Postgres and run with pnpm test).
+pnpm -s lint && pnpm -s typecheck && pnpm -s test:unit

@@ -27,4 +27,4 @@ Enable it once per clone:
 git config core.hooksPath .githooks
 ```
 
-Once the app is scaffolded, it also runs `pnpm lint`, `pnpm typecheck` and the unit tests.
+It then runs `pnpm lint`, `pnpm typecheck` and the unit tests (`pnpm test:unit`). The integration tests need Postgres, so they run with `pnpm test`, not on every commit.

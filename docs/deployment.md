@@ -33,7 +33,15 @@ docker compose up --build
 
 Open http://localhost:8080. The first start runs the migrations.
 
-For development with hot reload: `pnpm dev` starts the API and the Next dev server, which proxies `/api` to the API, with Postgres from `docker compose up db`.
+For development with hot reload: `pnpm dev` starts the API on :8080 (reading `.env` if present) and the Next dev server on :3000, which proxies `/api` to the API, with Postgres from `docker compose up db`. Open http://localhost:3000.
+
+### The image
+
+`Dockerfile` is two stages on `node:22-slim`:
+1. **build:** `pnpm install --frozen-lockfile`, `next build` (static export to `apps/web/out`), the API bundled with esbuild to `apps/api/dist` (the shared package is bundled in, npm dependencies stay external, and the SQL migrations are copied next to the bundle), then `pnpm deploy --prod` for the API's production `node_modules`.
+2. **runtime:** only those production modules, the API bundle and the web export (`STATIC_DIR=/app/public`), running as the unprivileged `node` user.
+
+Without a `.env`, compose still starts: it uses a local-only `SESSION_SECRET` default and `COOKIE_SECURE=false`, and the app warns that provider keys are missing. Sign-up and login work; AI features return an error until keys are set.
 
 ## Hosted (Render)
 

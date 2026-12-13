@@ -22,7 +22,14 @@
 
 Search joins through `current_version_id`, so only current content can be retrieved. Citations show the version number.
 
-Old chat messages that cited the replaced version keep their text, but their citations show "source replaced by version N".
+Old chat messages that cited the replaced version keep their text, but their citations show "source replaced by version N". The swap transaction marks them (`replacedBy` on each stored source). The quoted passage of the old version stays in the message, as the text that was cited at the time; it isn't searchable. Deleting the document scrubs it like any other snippet.
+
+**How it's built:**
+- `POST /api/docs/:id/versions` (multipart `file`, same 25 MB and content checks as a first upload) returns 201 with the document. It returns 404 for an unknown id or another user's document (checked before the file), 409 `version_in_progress` while a newer version is still queued or processing, and 415 for a file that isn't what its name says.
+- Version numbers only go up. A new upload removes an earlier failed version that never became current (its error has been shown, and its bytes shouldn't linger), but its number isn't reused.
+- The documents page shows the version in use ("Version 1 · … · in use"), a note while a newer one is processed ("Version 2 is being processed. Version 1 still answers questions until it's ready."), and a failed new version's error ending "Version 1 is still in use." "Upload new version" is disabled while a version is processing.
+
+**Deleting while a version is processing.** The worker can be reading or embedding a version when its document is deleted. Every write it makes references the version row. Updates find no row and inserts fail their foreign key, and both are turned into `VersionGoneError`, so the worker stops quietly and moves on. The delete's cascade has already removed everything, so nothing is orphaned. Tests cover delete while queued, while embedding, and while a v2 is processing with v1 current.
 
 ## Deletion: delete means gone
 

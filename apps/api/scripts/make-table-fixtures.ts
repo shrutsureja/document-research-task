@@ -228,8 +228,12 @@ async function prose(): Promise<void> {
   await save(doc, "prose.pdf");
 }
 
-/** Known hard case: a header cell that spans two columns ("Revenue" over "2024" and "2025"). */
-async function mergedHeader(): Promise<void> {
+/**
+ * Known hard case: a header cell that spans two columns ("Revenue" over "2024" and "2025").
+ * The v2 file is the same table with changed Enterprise 2025 figures, for the new-version
+ * end-to-end check (docs/data-lifecycle.md).
+ */
+async function mergedHeader(name = "merged-header.pdf", enterprise = ["6,980", "7,402", "415", "431"]): Promise<void> {
   const doc = newDoc();
   heading(doc, "Revenue and headcount by segment");
   const x = 50;
@@ -252,11 +256,11 @@ async function mergedHeader(): Promise<void> {
     ],
     rows: [
       ["Consumer", "4,210", "4,655", "310", "322"],
-      ["Enterprise", "6,980", "7,402", "415", "431"],
+      ["Enterprise", ...enterprise],
       ["Public sector", "1,120", "1,305", "98", "104"],
     ],
   });
-  await save(doc, "merged-header.pdf");
+  await save(doc, name);
 }
 
 await borderedNumeric();
@@ -265,4 +269,5 @@ await wrappedCells();
 await twoPageTable();
 await prose();
 await mergedHeader();
+await mergedHeader("merged-header-v2.pdf", ["6,980", "8,150", "415", "452"]);
 process.stdout.write(`fixtures written to ${outDir}\n`);

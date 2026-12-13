@@ -242,7 +242,7 @@ function NewChat({ onCreated }: { onCreated: (id: string) => void }): ReactNode 
                           className={`accent-indigo-600 ${FOCUS}`}
                         />
                         <span className="flex-1 truncate">{d.title}</span>
-                        <span className="text-xs text-slate-500">v{d.latest?.versionNo ?? 1}</span>
+                        <span className="text-xs text-slate-500">v{d.current?.versionNo ?? 1}</span>
                       </label>
                     </li>
                   ))}
@@ -851,6 +851,11 @@ function SourceCard({
           </p>
         </div>
       </div>
+      {source.replacedBy !== undefined && !source.deleted && (
+        <p className="border-b border-slate-100 bg-slate-50 px-3 py-1.5 text-slate-600">
+          Source replaced by version {source.replacedBy}. This is the text of version {source.versionNo} at the time.
+        </p>
+      )}
       <div className="px-3 py-2">
         {source.deleted ? (
           <p className="text-slate-500">This document was deleted, so the passage is no longer stored.</p>

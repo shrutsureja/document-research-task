@@ -36,3 +36,7 @@ About 45 questions over a small set of public documents:
 | Chunker | tables never split mid-row; the header repeats |
 
 The integration tests run against a real Postgres from `docker compose`.
+
+## Version fixture
+
+`apps/api/test/fixtures/tables/merged-header-v2.pdf` is `merged-header.pdf` with changed Enterprise 2025 figures (revenue 7,402 → 8,150, headcount 431 → 452). The versioning check asks about v1, uploads v2 as a new version, and expects the answer and its citation to show v2's numbers and version number (`pnpm fixtures:tables` regenerates both files).

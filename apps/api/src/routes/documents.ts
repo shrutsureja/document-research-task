@@ -16,8 +16,7 @@ import {
   getDocumentWithStatus,
   listDocumentsWithStatus,
   listPageSummaries,
-  type DocumentWithStatus,
-} from "../data/versions";
+  type DocumentWithStatus, addVersion, VersionInProgressError } from "../data/versions";
 import { HttpError, notFound } from "../http/errors";
 import { MAX_UPLOAD_BYTES, MIME_TYPES, sniffFileKind, UnsupportedFileError } from "../ingest/filetype";
 
@@ -34,7 +33,34 @@ function toSummary(d: DocumentWithStatus): DocumentSummary {
     currentVersionId: d.currentVersionId,
     createdAt: d.createdAt.toISOString(),
     latest: d.latest ? { ...d.latest, createdAt: d.latest.createdAt.toISOString() } : null,
+    current: d.current ? { ...d.current, createdAt: d.current.createdAt.toISOString() } : null,
   };
+}
+
+interface CheckedUpload {
+  fileName: string;
+  mimeType: string;
+  bytes: Buffer;
+  sha256: Buffer;
+}
+
+/** The uploaded file, with its name decoded and its type checked by content. */
+function checkedUpload(file: Express.Multer.File | undefined): CheckedUpload {
+  if (!file) throw new HttpError(400, "bad_upload", "Send one file in the \"file\" field.");
+  // Browsers send the name as latin1 in multipart headers; decode it back to UTF-8.
+  const fileName = uploadFileNameSchema.parse(Buffer.from(file.originalname, "latin1").toString("utf8"));
+  try {
+    const kind = sniffFileKind(file.buffer, fileName);
+    return {
+      fileName,
+      mimeType: MIME_TYPES[kind],
+      bytes: file.buffer,
+      sha256: createHash("sha256").update(file.buffer).digest(),
+    };
+  } catch (err: unknown) {
+    if (err instanceof UnsupportedFileError) throw new HttpError(415, "unsupported_file", err.message);
+    throw err;
+  }
 }
 
 /** multer keeps the file in memory (it is going into Postgres anyway), capped at 25 MB. */
@@ -73,24 +99,8 @@ export function documentsRouter(onUploaded: () => void): Router {
 
   router.post("/", singleFile(), async (req, res) => {
     const user = currentUser(res);
-    const file = req.file;
-    if (!file) throw new HttpError(400, "bad_upload", "Send one file in the \"file\" field.");
-    // Browsers send the name as latin1 in multipart headers; decode it back to UTF-8.
-    const fileName = uploadFileNameSchema.parse(Buffer.from(file.originalname, "latin1").toString("utf8"));
-    let kind;
-    try {
-      kind = sniffFileKind(file.buffer, fileName);
-    } catch (err: unknown) {
-      if (err instanceof UnsupportedFileError) throw new HttpError(415, "unsupported_file", err.message);
-      throw err;
-    }
-    const { documentId } = await createUploadedDocument(user.id, {
-      title: titleFrom(fileName),
-      fileName,
-      mimeType: MIME_TYPES[kind],
-      bytes: file.buffer,
-      sha256: createHash("sha256").update(file.buffer).digest(),
-    });
+    const upload = checkedUpload(req.file);
+    const { documentId } = await createUploadedDocument(user.id, { ...upload, title: titleFrom(upload.fileName) });
     onUploaded();
     const doc = await getDocumentWithStatus(user.id, documentId);
     if (!doc) throw new Error("uploaded document not found");
@@ -119,6 +129,30 @@ export function documentsRouter(onUploaded: () => void): Router {
     const pages = versionId ? await listPageSummaries(user.id, versionId) : [];
     const body: PageList = { versionId, pages };
     res.json(body);
+  });
+
+  /**
+   * Uploads a new version. The current version stays searchable until this one is ready;
+   * then the worker swaps them in one transaction (docs/data-lifecycle.md).
+   */
+  router.post("/:id/versions", singleFile(), async (req, res) => {
+    const user = currentUser(res);
+    const parsed = idParam.safeParse(req.params);
+    if (!parsed.success) throw notFound();
+    // Ownership first, so another user's id is a 404 whatever the file is.
+    if (!(await getDocumentWithStatus(user.id, parsed.data.id))) throw notFound();
+    const upload = checkedUpload(req.file);
+    try {
+      if (!(await addVersion(user.id, parsed.data.id, upload))) throw notFound();
+    } catch (err: unknown) {
+      if (err instanceof VersionInProgressError) throw new HttpError(409, "version_in_progress", err.message);
+      throw err;
+    }
+    onUploaded();
+    const doc = await getDocumentWithStatus(user.id, parsed.data.id);
+    if (!doc) throw notFound();
+    const body: DocumentResponse = { document: toSummary(doc) };
+    res.status(201).json(body);
   });
 
   /** Deletes the document and everything derived from it (docs/data-lifecycle.md). */

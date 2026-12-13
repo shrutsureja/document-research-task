@@ -26,7 +26,10 @@ export const documentSummarySchema = z.object({
   /** Null until the first version is ready: only ready, current versions are searchable. */
   currentVersionId: z.uuid().nullable(),
   createdAt: z.string(),
+  /** The newest version: being processed, failed, or the current one. */
   latest: versionSummarySchema.nullable(),
+  /** The version being searched now (status ready), when there is one. */
+  current: versionSummarySchema.nullable(),
 });
 export type DocumentSummary = z.infer<typeof documentSummarySchema>;
 

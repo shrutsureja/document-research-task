@@ -1,3 +1,4 @@
+import type { PoolClient } from "pg";
 import { getPool, withTransaction } from "../db/pool";
 
 /**
@@ -38,6 +39,8 @@ export interface DocumentWithStatus {
   createdAt: Date;
   /** The newest version: the one being processed, or the current one. */
   latest: VersionStatusRow | null;
+  /** The current (searched) version. */
+  current: VersionStatusRow | null;
 }
 
 const VERSION_COLUMNS = `v.id, v.version_no AS "versionNo", v.status, v.stage, v.file_name AS "fileName",
@@ -67,14 +70,74 @@ export async function createUploadedDocument(
   });
 }
 
+type VersionJson = Omit<VersionStatusRow, "createdAt"> & { createdAt: string };
+
+function fromJson(v: unknown): VersionStatusRow | null {
+  const row = v as VersionJson | null;
+  return row ? { ...row, createdAt: new Date(row.createdAt) } : null;
+}
+
+/** A new version can't be added while another one is still queued or processing. */
+export class VersionInProgressError extends Error {
+  constructor() {
+    super("A new version of this document is still being processed. Wait until it finishes, then try again.");
+    this.name = "VersionInProgressError";
+  }
+}
+
+/**
+ * Adds a new version to a document, queued for ingestion (docs/data-lifecycle.md). The
+ * current version stays current and searchable until the new one is ready. An earlier
+ * failed version that never became current is removed: its error has been seen, and its
+ * file bytes shouldn't linger. Returns undefined when the document isn't the user's.
+ */
+export async function addVersion(
+  userId: string,
+  documentId: string,
+  upload: Omit<NewUpload, "title">,
+): Promise<{ versionId: string; versionNo: number } | undefined> {
+  return withTransaction(async (client) => {
+    const doc = await client.query<{ current: string | null }>(
+      "SELECT current_version_id AS current FROM documents WHERE user_id = $1 AND id = $2 FOR UPDATE",
+      [userId, documentId],
+    );
+    const row = doc.rows[0];
+    if (!row) return undefined;
+    const busy = await client.query(
+      "SELECT 1 FROM document_versions WHERE user_id = $1 AND document_id = $2 AND status IN ('queued', 'processing')",
+      [userId, documentId],
+    );
+    if ((busy.rowCount ?? 0) > 0) throw new VersionInProgressError();
+    // Numbered before the failed version is removed, so a number is never reused.
+    const next = await client.query<{ n: number }>(
+      "SELECT coalesce(max(version_no), 0) + 1 AS n FROM document_versions WHERE user_id = $1 AND document_id = $2",
+      [userId, documentId],
+    );
+    await client.query(
+      `DELETE FROM document_versions
+        WHERE user_id = $1 AND document_id = $2 AND status = 'failed' AND id IS DISTINCT FROM $3`,
+      [userId, documentId, row.current],
+    );
+    const ver = await client.query<{ id: string; versionNo: number }>(
+      `INSERT INTO document_versions (document_id, user_id, version_no, file_name, mime_type, byte_size, sha256, file_bytes)
+       VALUES ($1, $2, $8, $3, $4, $5, $6, $7)
+       RETURNING id, version_no AS "versionNo"`,
+      [documentId, userId, upload.fileName, upload.mimeType, upload.bytes.length, upload.sha256, upload.bytes, next.rows[0]?.n ?? 1],
+    );
+    const created = ver.rows[0];
+    if (!created) throw new Error("insert returned no row");
+    return { versionId: created.id, versionNo: created.versionNo };
+  });
+}
+
 function toStatus(row: Record<string, unknown>): DocumentWithStatus {
-  const latest = row.latest as (Omit<VersionStatusRow, "createdAt"> & { createdAt: string }) | null;
   return {
     id: row.id as string,
     title: row.title as string,
     currentVersionId: row.currentVersionId as string | null,
     createdAt: row.createdAt as Date,
-    latest: latest ? { ...latest, createdAt: new Date(latest.createdAt) } : null,
+    latest: fromJson(row.latest),
+    current: fromJson(row.current),
   };
 }
 
@@ -82,7 +145,9 @@ const DOCUMENT_WITH_LATEST = `
   SELECT d.id, d.title, d.current_version_id AS "currentVersionId", d.created_at AS "createdAt",
          (SELECT row_to_json(x) FROM (SELECT ${VERSION_COLUMNS} FROM document_versions v
             WHERE v.document_id = d.id AND v.user_id = d.user_id
-            ORDER BY v.version_no DESC LIMIT 1) x) AS latest
+            ORDER BY v.version_no DESC LIMIT 1) x) AS latest,
+         (SELECT row_to_json(x) FROM (SELECT ${VERSION_COLUMNS} FROM document_versions v
+            WHERE v.id = d.current_version_id AND v.user_id = d.user_id) x) AS current
     FROM documents d`;
 
 export async function listDocumentsWithStatus(userId: string): Promise<DocumentWithStatus[]> {
@@ -124,6 +189,16 @@ export class VersionGoneError extends Error {
     super("version no longer exists");
     this.name = "VersionGoneError";
   }
+}
+
+/**
+ * A write that references a version deleted meanwhile (the user deleted the document
+ * while it was processing) fails its foreign key: that's VersionGoneError, so the
+ * pipeline stops quietly. The cascade has already removed everything else.
+ */
+function goneIfVersionMissing(err: unknown): never {
+  if (typeof err === "object" && err !== null && "code" in err && err.code === "23503") throw new VersionGoneError();
+  throw err;
 }
 
 export async function setVersionProgress(
@@ -170,7 +245,7 @@ export async function savePage(userId: string, versionId: string, page: PageReco
       page.layer2,
       page.layer2Detail === null ? null : JSON.stringify(page.layer2Detail),
     ],
-  );
+  ).catch(goneIfVersionMissing);
 }
 
 export async function listPages(userId: string, versionId: string): Promise<PageRecord[]> {
@@ -204,7 +279,7 @@ export async function insertChunks(userId: string, versionId: string, chunks: Ch
       chunks.map((c) => c.kind),
       chunks.map((c) => c.content),
     ],
-  );
+  ).catch(goneIfVersionMissing);
 }
 
 export async function listChunks(userId: string, versionId: string): Promise<Array<ChunkRecord & { embeddingDims: number | null; embeddingModel: string | null }>> {
@@ -276,9 +351,40 @@ export async function completeVersion(userId: string, versionId: string): Promis
       [userId, documentId, versionId],
     );
     if (old !== null && old !== versionId) {
-      await client.query("DELETE FROM document_versions WHERE user_id = $1 AND id = $2", [userId, old]);
+      const gone = await client.query<{ versionNo: number }>(
+        `DELETE FROM document_versions WHERE user_id = $1 AND id = $2 RETURNING version_no AS "versionNo"`,
+        [userId, old],
+      );
+      const oldNo = gone.rows[0]?.versionNo;
+      // Answers that cited the old version keep their text; their sources now say which
+      // version replaced it.
+      if (oldNo !== undefined) {
+        await client.query(
+          `UPDATE messages m
+              SET citations = (
+                SELECT jsonb_agg(
+                         CASE WHEN e->>'documentId' = $2 AND (e->>'versionNo')::int = $3
+                              THEN e || jsonb_build_object('replacedBy', $4::int)
+                              ELSE e END
+                         ORDER BY ord)
+                  FROM jsonb_array_elements(m.citations) WITH ORDINALITY AS t(e, ord))
+            WHERE m.user_id = $1
+              AND m.citations @> jsonb_build_array(jsonb_build_object('documentId', $2::text, 'versionNo', $3::int))`,
+          [userId, documentId, oldNo, await versionNoOf(client, userId, versionId)],
+        );
+      }
     }
   });
+}
+
+async function versionNoOf(client: PoolClient, userId: string, versionId: string): Promise<number> {
+  const { rows } = await client.query<{ versionNo: number }>(
+    `SELECT version_no AS "versionNo" FROM document_versions WHERE user_id = $1 AND id = $2`,
+    [userId, versionId],
+  );
+  const no = rows[0]?.versionNo;
+  if (no === undefined) throw new VersionGoneError();
+  return no;
 }
 
 export interface PageSummaryRow {

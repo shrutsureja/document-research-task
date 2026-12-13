@@ -89,6 +89,15 @@ export async function uploadDocument(file: File): Promise<DocumentSummary> {
   return documentResponseSchema.parse(await (await request("/docs", { method: "POST", body })).json()).document;
 }
 
+/** Uploads a new version of a document; the current version stays in use until it's ready. */
+export async function uploadVersion(documentId: string, file: File): Promise<DocumentSummary> {
+  const body = new FormData();
+  body.append("file", file);
+  return documentResponseSchema.parse(
+    await (await request(`/docs/${encodeURIComponent(documentId)}/versions`, { method: "POST", body })).json(),
+  ).document;
+}
+
 export async function getDocumentPages(documentId: string): Promise<PageList> {
   return pageListSchema.parse(await (await request(`/docs/${encodeURIComponent(documentId)}/pages`)).json());
 }

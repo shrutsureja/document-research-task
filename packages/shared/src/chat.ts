@@ -36,6 +36,8 @@ export const sourceSchema = z.object({
   cited: z.boolean(),
   /** Set when the document was deleted after the answer. */
   deleted: z.boolean().optional(),
+  /** Set when a newer version replaced the cited one: that version's number. */
+  replacedBy: z.number().int().optional(),
 });
 export type Source = z.infer<typeof sourceSchema>;
 

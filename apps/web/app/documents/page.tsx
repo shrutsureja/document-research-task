@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { MAX_UPLOAD_MB, type DocumentSummary, type PageList, type PageSummary, type PublicUser } from "@app/shared";
-import { ApiRequestError, deleteDocument, getDocumentPages, getMe, listDocuments, logOut, uploadDocument } from "@/lib/api";
+import { ApiRequestError, deleteDocument, getDocumentPages, uploadVersion, getMe, listDocuments, logOut, uploadDocument } from "@/lib/api";
 
 type State = { kind: "loading" } | { kind: "ready"; user: PublicUser } | { kind: "error"; message: string };
 
@@ -115,7 +115,7 @@ export default function DocumentsPage(): ReactNode {
           ) : (
             <ul className="space-y-3">
               {docs.map((doc) => (
-                <DocumentRow key={doc.id} doc={doc} onDeleted={refresh} />
+                <DocumentRow key={doc.id} doc={doc} onChanged={refresh} />
               ))}
             </ul>
           )}
@@ -231,8 +231,34 @@ function progressLabel(doc: DocumentSummary): string | null {
   return `Reading pages: ${v.pagesDone} of ${v.pageCount}`;
 }
 
-function DocumentRow({ doc, onDeleted }: { doc: DocumentSummary; onDeleted: () => Promise<void> }): ReactNode {
+function DocumentRow({ doc, onChanged }: { doc: DocumentSummary; onChanged: () => Promise<void> }): ReactNode {
   const v = doc.latest;
+  const cur = doc.current;
+  // A newer version than the one in use: queued, processing or failed.
+  const pendingNew = v !== null && cur !== null && v.id !== cur.id ? v : null;
+  const busy = v?.status === "queued" || v?.status === "processing";
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [versionBusy, setVersionBusy] = useState(false);
+  const [versionError, setVersionError] = useState<string | null>(null);
+
+  async function onNewVersion(file: File | undefined): Promise<void> {
+    if (fileInput.current) fileInput.current.value = "";
+    if (!file) return;
+    setVersionError(null);
+    if (file.size > MAX_UPLOAD_MB * 1024 * 1024) {
+      setVersionError(`This file is ${(file.size / 1024 / 1024).toFixed(1)} MB. Files can be at most ${MAX_UPLOAD_MB} MB.`);
+      return;
+    }
+    setVersionBusy(true);
+    try {
+      await uploadVersion(doc.id, file);
+      await onChanged();
+    } catch (err: unknown) {
+      setVersionError(errorText(err, "Couldn't upload the new version. Please try again."));
+    } finally {
+      setVersionBusy(false);
+    }
+  }
   const confirmId = useId();
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -248,7 +274,7 @@ function DocumentRow({ doc, onDeleted }: { doc: DocumentSummary; onDeleted: () =
     setDeleteError(null);
     try {
       await deleteDocument(doc.id);
-      await onDeleted();
+      await onChanged();
     } catch (err: unknown) {
       setDeleteError(errorText(err, "Couldn't delete the document. Please try again."));
       setDeleting(false);
@@ -263,12 +289,41 @@ function DocumentRow({ doc, onDeleted }: { doc: DocumentSummary; onDeleted: () =
         <div>
           <h3 className="font-medium">{doc.title}</h3>
           <p className="text-xs text-slate-500">
-            {v ? `Version ${v.versionNo} · ${v.fileName}` : "No version"}
-            {v?.pageCount ? ` · ${v.pageCount} ${v.pageCount === 1 ? "page" : "pages"}` : ""}
+            {(() => {
+              const shown = cur ?? v;
+              if (!shown) return "No version";
+              const pages = shown.pageCount ? ` · ${shown.pageCount} ${shown.pageCount === 1 ? "page" : "pages"}` : "";
+              return `Version ${shown.versionNo} · ${shown.fileName}${pages}${cur ? " · in use" : ""}`;
+            })()}
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${STATUS_STYLE[status] ?? ""}`}>{status}</span>
+          <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${STATUS_STYLE[status] ?? ""}`}>
+            {pendingNew ? `v${pendingNew.versionNo} ${status}` : status}
+          </span>
+          <input
+            ref={fileInput}
+            type="file"
+            accept={ACCEPT}
+            className="hidden"
+            tabIndex={-1}
+            aria-hidden
+            onChange={(e) => {
+              void onNewVersion(e.target.files?.[0]);
+            }}
+          />
+          {cur && !confirming && (
+            <button
+              type="button"
+              disabled={busy || versionBusy}
+              title={busy ? "Wait until the version being processed is finished" : undefined}
+              onClick={() => fileInput.current?.click()}
+              aria-label={`Upload a new version of ${doc.title}`}
+              className="rounded-md px-2 py-1 text-xs text-slate-600 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-blue-700"
+            >
+              {versionBusy ? "Uploading…" : "Upload new version"}
+            </button>
+          )}
           {!confirming && (
             <button
               type="button"
@@ -326,6 +381,17 @@ function DocumentRow({ doc, onDeleted }: { doc: DocumentSummary; onDeleted: () =
           </div>
         </div>
       )}
+      {versionError && (
+        <p role="alert" className="mt-3 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
+          {versionError}
+        </p>
+      )}
+      {pendingNew && cur && pendingNew.status !== "failed" && (
+        <p className="mt-3 rounded-md bg-blue-50 px-3 py-2 text-sm text-blue-900">
+          Version {pendingNew.versionNo} ({pendingNew.fileName}) is being processed. Version {cur.versionNo} still answers
+          questions until it&apos;s ready.
+        </p>
+      )}
       {progress && (
         <div className="mt-3">
           <p className="mb-1 text-xs text-slate-600">{progress}</p>
@@ -345,7 +411,9 @@ function DocumentRow({ doc, onDeleted }: { doc: DocumentSummary; onDeleted: () =
       )}
       {v?.status === "failed" && (
         <p className="mt-3 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
+          {pendingNew && cur ? `Version ${v.versionNo} failed: ` : ""}
           {v.error ?? "Processing failed."}
+          {pendingNew && cur ? ` Version ${cur.versionNo} is still in use.` : ""}
         </p>
       )}
       {v && (v.status === "ready" || v.status === "failed") && v.pagesDone > 0 && <PageDetails documentId={doc.id} />}

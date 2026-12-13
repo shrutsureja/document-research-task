@@ -86,6 +86,8 @@ Limits: 55 questions over five short documents, with one embedding model. A diff
 | Answers with an unsupported unit | 0 | 0 |
 | Time for the run | 99 s | 108 s |
 
+After the list-label fix to the citation checker (99f4ed5), `claude-opus-5-5` at 0.20 scored 55/55 again (96 s, 0 unsupported units). No answer in this set uses unlabelled bullets under a labelled lead-in, so the set doesn't exercise that fix; its unit tests do. A question whose natural answer is a breakdown list is a good next addition.
+
 Both providers pass everything, so on this set the eval doesn't tell them apart. The set is easy: short, clean documents, and questions that name the row and column. Treat 55/55 as "nothing obviously broken", not as an accuracy figure for real documents. Harder cases (long documents, many similar tables, scanned pages, questions needing two cells) are the next additions.
 
 **Cost.** Three full runs (Claude with gate 1 off, gpt-6.3-astra with gate 1 off, Claude at 0.20), each about 60k input and 2k visible output tokens (estimated from text lengths; thinking or reasoning tokens aren't visible to the app and come on top), plus embeddings and a few vision calls at upload. Roughly $0.3 to $1 per Claude run at $4/$20 per million tokens, and $0.6 to $1.5 for the OpenAI run, assuming the $8 to $10 / $40 to $50 per million tokens published by third parties (not checked against OpenAI's own pricing page). About $2 to $4 in all. The sweep itself cost nothing extra.
